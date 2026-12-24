@@ -2,6 +2,8 @@
 
 自托管在线商城，适合个人服务者、小微团队、NAS 与 VPS 自行部署。镜像基于 PHP 8.3 + SQLite，当前版本 `1.3.4`（linux/amd64）。
 
+管理后台（中后台）基于开源项目 [Vue Vben Admin](https://github.com/vbenjs/vue-vben-admin) 构建，仓库地址：<https://github.com/vbenjs/vue-vben-admin>。
+
 ## 主要功能
 
 - **前台**：商品与分类展示、多选下单、立即下单/提前预约、微信/支付宝收款码、订单查询、深色主题与响应式页面。

@@ -5,8 +5,9 @@
 
 ---
 
-## 当前版本 1.3.4 提示
+## 当前版本 1.3.5 提示
 
+- 1.3.5 升级兼容修复：修复旧版本直接覆盖升级时被新版安装前脚本错误拦截的问题。升级流程或已有旧数据时跳过仅适用于全新安装的向导字段校验；旧版用户可直接覆盖升级，无需卸载重装，原有订单、配置和上传图片保留。已自行修改管理员密码的保持不变；仍使用旧默认 `admin123` 的账号按既有安全策略轮换并写入首次启动日志。
 - 1.3.4 安全与隐私更新：订单查询必须同时输入订单号和联系方式；本机最近订单号自动填入并支持多选；查询改 POST 且凭证不进入 URL/访问日志；初始管理员账号和密码由安装向导填写（密码至少 6 位，只允许英文大小写字母、数字、常见英文符号，不能含中文/空格或连续、重复数字段），旧默认密码升级重启时自动轮换并撤销旧会话；内部管理员备注不再下发；外部推送默认校验证书；在线 IP 归属地默认关闭且可在后台开关；后台「协议与隐私」可开关、编辑隐私政策和用户协议并选择前台/后台页脚展示，默认使用内置完整文本，不强制下单勾选；查询页与前台各页页脚同一行显示“返回商城、订单查询、联系我们、隐私政策、用户协议”等可用入口；修复备份导入失败未回滚等问题。
 - 1.3.3 修复应用商店审核拒绝项：fnOS 包内置 Docker Compose 不再默认新建 `online-shop_default` 自定义 bridge，改为声明 `external: true` 复用系统已有的 `trim-default` 网络，不额外申请或占用 IP 网段。商城与内置 ClawBot 仍接入同一 `trim-default` 网络并通过服务名通信。独立 Docker 部署使用的根目录 Compose 不属于应用商店包。
 - 1.3.2 优化提交订单弹窗的预约时段下拉框：改为与后台一致的自绘浮层下拉，支持鼠标、触屏、键盘（方向键/Home/End/Enter/Esc）、选中高亮、自动避让视口边缘、明暗主题，提交的预约时段值保持不变。
@@ -65,7 +66,7 @@ SHOP_PORT=1688
 PHP_IMAGE=php:8.3-fpm-alpine
 
 # 使用已发布镜像时改成下面这行；从源码构建则保留 online-shop:local
-SHOP_IMAGE=itxw888/online-shop:1.3.4
+SHOP_IMAGE=itxw888/online-shop:1.3.5
 
 # 首次启动创建的后台账号（可自定义；2-32 位英文/数字/下划线/短横线）；已有 data/account.php 时不会覆盖
 # 密码至少 6 位，只能英文大小写字母+数字+常见英文符号，不能含中文/空格/连续数字或 admin123；留空时生成随机初始密码并打印到首次启动日志
@@ -113,7 +114,7 @@ docker run -d \
   -v "$PWD/data:/var/www/html/data" \
   -v "$PWD/secret:/var/www/html/secret" \
   -v "$PWD/uploads:/var/www/html/uploads" \
-itxw888/online-shop:1.3.4
+itxw888/online-shop:1.3.5
 ```
 
 ---
@@ -262,7 +263,7 @@ shop.example.com {
 tar czf online-shop-backup-$(date +%F).tar.gz data secret
 
 # 2. 修改 .env 里的 SHOP_IMAGE 到新版本
-#    SHOP_IMAGE=itxw888/online-shop:1.3.4
+#    SHOP_IMAGE=itxw888/online-shop:1.3.5
 
 # 3. 拉取并重建容器
 docker compose pull
@@ -307,12 +308,12 @@ rm -rf data secret
 
 fnOS 用户可以直接安装 `.fpk`：
 
-1. 下载 [online-shop-1.3.4.fpk](https://github.com/itxw168/online-shop-standalone/releases/download/v1.3.4/online-shop-1.3.4.fpk)
+1. 下载 [online-shop-1.3.5-signed.fpk](https://github.com/itxw168/online-shop-standalone/releases/download/v1.3.5/online-shop-1.3.5-signed.fpk)
 2. 打开 fnOS「应用中心 → 手动安装」，选择 `.fpk`
 3. 安装后从桌面「在线商城 / 商城后台」进入
 4. 数据保存在 `/var/apps/online-shop/var/`
 
-`.fpk` 内部仍然使用 Docker 镜像 `itxw888/online-shop:1.3.4`，所以 NAS 需要能拉取该镜像。
+`.fpk` 内部仍然使用 Docker 镜像 `itxw888/online-shop:1.3.5`，所以 NAS 需要能拉取该镜像。
 
 ---
 

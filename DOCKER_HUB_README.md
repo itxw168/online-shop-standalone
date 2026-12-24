@@ -1,6 +1,6 @@
 # 在线商城 · 独立服务站
 
-自托管在线商城，适合个人服务者、小微团队、NAS 与 VPS 自行部署。镜像基于 PHP 8.3 + SQLite，当前版本 `1.3.4`（linux/amd64）。
+自托管在线商城，适合个人服务者、小微团队、NAS 与 VPS 自行部署。镜像基于 PHP 8.3 + SQLite，当前版本 `1.3.5`（linux/amd64）。
 
 管理后台（中后台）基于开源项目 [Vue Vben Admin](https://github.com/vbenjs/vue-vben-admin) 构建，仓库地址：<https://github.com/vbenjs/vue-vben-admin>。
 
@@ -12,6 +12,11 @@
 - **消息推送**：支持微信 ClawBot、Gotify、ntfy、邮箱 SMTP、通用 Webhook，可独立启停、配置模板、测试并查看重试日志。
 - **协议与隐私**：后台「协议与隐私」可开关、编辑《隐私政策》《用户协议》，并选择在前台/后台页脚展示；默认文本已内置。
 - **安全**：管理员改密后其他旧登录失效；在线 IP 归属地查询默认关闭并可在后台开关；外部服务请求默认校验 TLS 证书。
+
+## 1.3.5 更新
+
+- 修复旧版本直接覆盖升级时，新版安装前校验错误要求旧版不存在的安装向导字段而失败的问题。
+- 旧版用户可直接升级到 1.3.5，无需卸载重装，原有数据、订单和配置继续保留。
 
 ## 1.3.4 更新
 
@@ -29,7 +34,7 @@
 ```yaml
 services:
   shop:
-    image: itxw888/online-shop:1.3.4
+    image: itxw888/online-shop:1.3.5
     container_name: online-shop
     restart: unless-stopped
     ports:
@@ -62,7 +67,7 @@ services:
 
 ### 只运行商城主镜像
 
-不需要微信 ClawBot 推送时，可以只部署 `itxw888/online-shop:1.3.4`，并挂载 `data`、`secret`、`uploads` 三个目录：
+不需要微信 ClawBot 推送时，可以只部署 `itxw888/online-shop:1.3.5`，并挂载 `data`、`secret`、`uploads` 三个目录：
 
 ```bash
 docker run -d --name online-shop --restart unless-stopped \
@@ -70,7 +75,7 @@ docker run -d --name online-shop --restart unless-stopped \
   -v "$PWD/data:/var/www/html/data" \
   -v "$PWD/secret:/var/www/html/secret" \
   -v "$PWD/uploads:/var/www/html/uploads" \
-  itxw888/online-shop:1.3.4
+  itxw888/online-shop:1.3.5
 ```
 
 - 前台：`http://服务器IP:1688/`

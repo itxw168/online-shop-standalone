@@ -12,7 +12,7 @@ require_once __DIR__ . '/legal_docs.php';
 if (!defined('SHOP_DATA_DIR'))    define('SHOP_DATA_DIR', dirname(__DIR__) . '/data');
 if (!defined('SHOP_CONFIG_FILE')) define('SHOP_CONFIG_FILE', SHOP_DATA_DIR . '/shop.json');
 if (!defined('SHOP_DB_FILE'))     define('SHOP_DB_FILE', SHOP_DATA_DIR . '/shop.db');
-if (!defined('SHOP_VERSION'))     define('SHOP_VERSION', '1.3.4');
+if (!defined('SHOP_VERSION'))     define('SHOP_VERSION', '1.3.5');
 
 /**
  * 统一解析客户端 IP。默认只信任 TCP 对端，避免伪造 X-Forwarded-For 绕过限流。

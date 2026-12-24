@@ -4,6 +4,21 @@ fail() {
     if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then echo "$1" >> "$TRIM_TEMP_LOGFILE"; fi
     exit 1
 }
+# 升级兼容：fnOS 覆盖升级时会执行新包的 install_init，但不会重新弹出安装向导，
+# 旧版本也从未保存新增的 wizard_admin_user / wizard_admin_password / wizard_trust_proxy。
+# 只要处于升级流程或已有旧数据，就只检查安装向导字段会误伤老用户，直接放行；
+# 已有账号和密码由应用启动初始化脚本原样保留（旧默认 admin123 仍会按既有安全策略轮换）。
+is_upgrade=0
+case "${TRIM_APP_STATUS:-}" in
+    UPGRADE|UPDATE) is_upgrade=1 ;;
+esac
+if [ -n "${TRIM_OLD_APPVER:-}" ] || [ -n "${TRIM_TEMP_UPGRADE_FOLDER:-}" ]; then is_upgrade=1; fi
+if [ -n "${TRIM_PKGVAR:-}" ]; then
+    for marker in data/account.php data/shop.json data/shop.db secret/config.secret.php; do
+        if [ -e "${TRIM_PKGVAR}/${marker}" ]; then is_upgrade=1; break; fi
+    done
+fi
+if [ "$is_upgrade" = "1" ]; then exit 0; fi
 # 安装前校验：必须明确同意使用说明与免责声明。
 if [ "${wizard_agree_terms:-}" != "agree" ]; then
     fail "安装已取消：请阅读使用说明、数据说明与免责声明并选择「我已阅读并同意」后再安装。"

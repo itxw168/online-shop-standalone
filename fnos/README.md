@@ -33,17 +33,17 @@ chmod +x build.sh
 `.fpk` 不包含镜像，安装时由 Docker 从仓库拉取。默认镜像地址为：
 
 ```yaml
-image: ${SHOP_IMAGE:-itxw888/online-shop:1.3.4}
+image: ${SHOP_IMAGE:-itxw888/online-shop:1.3.5}
 ```
 
 请先在你的仓库构建并推送镜像：
 
 ```bash
-docker build -t itxw888/online-shop:1.3.4 .
-docker push itxw888/online-shop:1.3.4
+docker build -t itxw888/online-shop:1.3.5 .
+docker push itxw888/online-shop:1.3.5
 ```
 
-当前 `itxw888/online-shop:1.3.4` 已推送。Docker Hub 新仓库若为私有，fnOS 匿名拉取会失败，请在 Docker Hub 仓库 **Settings → Visibility** 设为 **Public**。
+当前 `itxw888/online-shop:1.3.5` 已推送。Docker Hub 新仓库若为私有，fnOS 匿名拉取会失败，请在 Docker Hub 仓库 **Settings → Visibility** 设为 **Public**。
 
 然后修改 `app/docker/docker-compose.yaml` 中的 `image`，再重新 `./build.sh`。当前 `manifest` 为 `platform=x86`，镜像只需 `linux/amd64`；如果要在 ARM 设备安装，需构建 `linux/arm64` 镜像，并把 `manifest` 改为 `platform=all`。
 
@@ -81,6 +81,8 @@ fnOS 安装包内的 `app/docker/docker-compose.yaml` 将默认网络声明为�
 
 升级默认保留数据和上传图片；重装前请自行备份。卸载时按向导选择保留或删除全部数据。不要在容器运行中直接改数据目录里的文件。ClawBot 登录态保存在 `clawbot` 目录，不需要在后台手工配置桥接地址，默认使用同 Compose 内的 `http://clawbot:3200`。
 
+1.3.5 修复 1.3.4 新增的安装前校验误拦旧版升级的问题：升级流程或已有旧数据时不要求旧版不存在的安装向导字段。旧版可直接覆盖升级到 1.3.5，不需要卸载重装；已有订单、配置、图片和已修改的管理员密码保留（仍使用旧默认 `admin123` 的账号按既有安全策略轮换，请查看首次启动日志）。
+
 ## 已知限制
 
 - 必须能访问镜像仓库；离线安装需要自行把镜像导入 NAS 的 Docker。
@@ -100,7 +102,7 @@ FNOS_KEY=/path/to/developer.key FNOS_CERT=/path/to/developer.crt ./build.sh
 ## 发布前确认
 
 - `manifest` 的 `maintainer_url` 指向 `https://github.com/itxw168/`，`distributor_url` 指向 `https://www.itxw.cc/`；如账号或官网变化请同步修改。
-- `app/docker/docker-compose.yaml` 默认指向 `itxw888/online-shop:1.3.4`；如果你的 Docker Hub 账号不同，请改这里。
+- `app/docker/docker-compose.yaml` 默认指向 `itxw888/online-shop:1.3.5`；如果你的 Docker Hub 账号不同，请改这里。
 - `manifest` 的 `version`、镜像 tag、`changelog` 三处版本号要一致。
 
 ## 上架前检查

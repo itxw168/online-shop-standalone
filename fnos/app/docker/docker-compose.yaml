@@ -1,6 +1,6 @@
 services:
   shop:
-    image: ${SHOP_IMAGE:-itxw888/online-shop:1.3.4}
+    image: ${SHOP_IMAGE:-itxw888/online-shop:1.3.5}
     container_name: online-shop
     restart: unless-stopped
     ports:

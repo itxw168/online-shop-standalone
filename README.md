@@ -30,6 +30,8 @@
 
 > 🧭 **管理后台技术栈**：商城管理后台（中后台）基于开源项目 [Vue Vben Admin](https://github.com/vbenjs/vue-vben-admin) 构建，该仓库地址为 <https://github.com/vbenjs/vue-vben-admin>。本项目在其开源版本基础上完成商城接口、页面与品牌适配；Vben 及相关权利归其原作者所有。
 
+> 🛠 **1.3.5 升级兼容修复**：修复旧版本直接覆盖升级时，被新版安装前脚本错误拦截的问题。旧版用户可直接覆盖升级到 1.3.5，无需卸载重装，原有订单、配置和上传图片继续保留。
+
 ### 适用场景
 
 - 电脑技术服务 / 远程维修接单
@@ -52,9 +54,9 @@
 
 | 内容 | 下载 | 说明 |
 |---|---|---|
-| **源码** | [GitHub main 分支](https://github.com/itxw168/online-shop-standalone) | 当前仓库版本 1.3.4；Docker 首次启动会自动生成 `data/` 与 `secret/` |
+| **源码** | [GitHub main 分支](https://github.com/itxw168/online-shop-standalone) | 当前仓库版本 1.3.5；Docker 首次启动会自动生成 `data/` 与 `secret/` |
 | **飞牛 fnOS 安装包** | [GitHub Releases](https://github.com/itxw168/online-shop-standalone/releases) | 以 Release 页面上已发布的最新签名 FPK 为准；在 fnOS 应用中心「手动安装」 |
-| **Docker 镜像** | [itxw888/online-shop](https://hub.docker.com/r/itxw888/online-shop) | `docker pull itxw888/online-shop:1.3.4` |
+| **Docker 镜像** | [itxw888/online-shop](https://hub.docker.com/r/itxw888/online-shop) | `docker pull itxw888/online-shop:1.3.5` |
 | **Docker 部署教程** | [docs/Docker部署教程.md](docs/Docker部署教程.md) | Compose 配置、反向代理、升级与备份 |
 
 ---
@@ -148,7 +150,7 @@ docker compose up -d --build
 `itxw888/online-shop` 是商城主镜像，**不含微信 ClawBot 桥接服务**。需要微信 ClawBot 接收订单通知时，请同时部署配套镜像 `itxw888/online-shop-clawbot:1.0.2`：
 
 - 根目录 [`docker-compose.yml`](docker-compose.yml) 已包含 `shop` 和 `clawbot` 两个服务，`docker compose up -d --build` 会一起启动它们；`clawbot` 服务的容器名为 `online-shop-clawbot`。
-- 如使用已发布镜像自行编排，请确保 `online-shop-clawbot:1.0.2` 与 `online-shop:1.3.4` 在同一个 Compose 网络，服务名为 `clawbot`，并将 `./clawbot-data` 挂载到桥接容器的 `/data` 保存登录态；完整示例见 [Docker Hub 页面说明](DOCKER_HUB_README.md)。
+- 如使用已发布镜像自行编排，请确保 `online-shop-clawbot:1.0.2` 与 `online-shop:1.3.5` 在同一个 Compose 网络，服务名为 `clawbot`，并将 `./clawbot-data` 挂载到桥接容器的 `/data` 保存登录态；完整示例见 [Docker Hub 页面说明](DOCKER_HUB_README.md)。
 - ClawBot 桥接地址默认 `http://clawbot:3200`，一般无需修改；**不需要也不要把 3200 端口映射到公网**。后台「消息推送 → 微信 ClawBot」扫码绑定后即可接收订单通知。
 - 仅运行商城主镜像时，下单与人工收款不受影响，Gotify、ntfy、SMTP、Webhook 等其他推送通道也可正常使用；但微信 ClawBot 推送不可用。
 
@@ -173,11 +175,11 @@ docker compose up -d --build
 
 ```bash
 docker build --build-arg PHP_IMAGE="${PHP_IMAGE:-php:8.3-fpm-alpine}" \
-  -t itxw888/online-shop:1.3.4 .
-docker push itxw888/online-shop:1.3.4
+  -t itxw888/online-shop:1.3.5 .
+docker push itxw888/online-shop:1.3.5
 ```
 
-当前已发布 `itxw888/online-shop:1.3.4`（Docker Hub，amd64）。在 `.env` 中设置 `SHOP_IMAGE=itxw888/online-shop:1.3.4`，或修改 `fnos/app/docker/docker-compose.yaml` 中的镜像地址。
+当前已发布 `itxw888/online-shop:1.3.5`（Docker Hub，amd64）。在 `.env` 中设置 `SHOP_IMAGE=itxw888/online-shop:1.3.5`，或修改 `fnos/app/docker/docker-compose.yaml` 中的镜像地址。
 
 > 已推送的 Docker Hub 仓库如果是私有的，飞牛安装时无法匿名拉取；请把仓库可见性设为 Public，或改用可匿名拉的仓库。
 

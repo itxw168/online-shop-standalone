@@ -21,6 +21,7 @@ function shop_push_render($tpl, array $vars) {
 
 function shop_push_http($url, $method = 'POST', $body = '', array $headers = [], $timeout = 5) {
     $method = strtoupper($method ?: 'POST');
+    $verifyTls = (string)getenv('SHOP_ALLOW_INSECURE_TLS') !== '1';
     if ($method === 'GET' && $body !== '' && strpos($url, '?') === false) {
         $url .= '?' . $body;
         $body = '';
@@ -34,8 +35,8 @@ function shop_push_http($url, $method = 'POST', $body = '', array $headers = [],
             CURLOPT_TIMEOUT        => $timeout,
             CURLOPT_CUSTOMREQUEST  => $method,
             CURLOPT_HTTPHEADER     => $headers,
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => 0,
+            CURLOPT_SSL_VERIFYPEER => $verifyTls,
+            CURLOPT_SSL_VERIFYHOST => $verifyTls ? 2 : 0,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_MAXREDIRS      => 3,
             CURLOPT_USERAGENT      => 'ShopStandalone/1.0',
@@ -64,7 +65,7 @@ function shop_push_http($url, $method = 'POST', $body = '', array $headers = [],
             'timeout'       => $timeout,
             'ignore_errors' => true,
         ],
-        'ssl' => ['verify_peer' => false, 'verify_peer_name' => false],
+        'ssl' => ['verify_peer' => $verifyTls, 'verify_peer_name' => $verifyTls],
     ];
     $resp = @file_get_contents($url, false, stream_context_create($opts));
     $code = 0;
@@ -118,8 +119,9 @@ function shop_smtp_send(array $c, $to, $subject, $body) {
     if (!$rcpts) return ['ok' => false, 'code' => 0, 'error' => '收件人邮箱未填写或格式错误'];
 
     $remote = ($secure === 'ssl' ? 'ssl://' : '') . $host . ':' . $port;
+    $verifyTls = (string)getenv('SHOP_ALLOW_INSECURE_TLS') !== '1';
     $ctx = stream_context_create([
-        'ssl' => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true],
+        'ssl' => ['verify_peer' => $verifyTls, 'verify_peer_name' => $verifyTls, 'allow_self_signed' => !$verifyTls],
     ]);
     $errno = 0; $errstr = '';
     $fp = @stream_socket_client($remote, $errno, $errstr, 15, STREAM_CLIENT_CONNECT, $ctx);
@@ -208,7 +210,7 @@ function shop_smtp_send(array $c, $to, $subject, $body) {
     }
 }
 
-function shop_push_send_channel(array $ch, $title, $text) {
+function shop_push_send_channel(array $ch, $title, $text, array $vars = []) {
     $type = strtolower((string)($ch['type'] ?? ''));
 
     if ($type === 'gotify') {
@@ -272,6 +274,28 @@ function shop_push_send_channel(array $ch, $title, $text) {
         return ['ok' => (bool)$r['ok'], 'code' => (int)$r['code'], 'resp' => $r['error'] !== '' ? $r['error'] : '发送成功'];
     }
 
+    if ($type === 'wechat_clawbot' || $type === 'clawbot') {
+        $base = rtrim(trim((string)($ch['bridge_url'] ?? '')), '/');
+        $to = trim((string)($ch['to'] ?? ''));
+        if ($base === '') return ['ok' => false, 'code' => 0, 'resp' => 'ClawBot 桥接服务地址未填写'];
+        if ($to === '') return ['ok' => false, 'code' => 0, 'resp' => 'ClawBot 接收人未设置，请先扫码绑定并选择接收人'];
+        $tpl = trim((string)($ch['template'] ?? ''));
+        $textBody = ($tpl !== '' && !empty($vars)) ? shop_push_render($tpl, $vars) : $text;
+        // 模板可能被 JSON 保存为字面量 \\n，发送前还原为真正的换行。
+        $textBody = str_replace(['\\n', '\\r'], ["\n", "\r"], (string)$textBody);
+        $includeTitle = !empty($ch['include_title']);
+        $textOut = trim($includeTitle && trim($title) !== '' ? ($title . "\n" . $textBody) : $textBody);
+        if (mb_strlen($textOut, 'UTF-8') > 3900) $textOut = mb_substr($textOut, 0, 3900, 'UTF-8');
+        $payload = json_encode(['to' => $to, 'text' => $textOut], JSON_UNESCAPED_UNICODE);
+        $headers = ['Content-Type: application/json; charset=UTF-8'];
+        $token = trim((string)($ch['token'] ?? ''));
+        if ($token !== '') $headers[] = 'Authorization: Bearer ' . $token;
+        $r = shop_push_http($base . '/api/send', 'POST', $payload, $headers, 10);
+        $j = json_decode((string)($r['body'] ?? ''), true);
+        $ok = !empty($r['ok']) && (!is_array($j) || empty($j['error']));
+        $resp = is_array($j) && !empty($j['error']) ? (string)$j['error'] : shop_push_trunc((string)($r['body'] ?? ''), 300);
+        return ['ok' => $ok, 'code' => (int)($r['code'] ?? 0), 'resp' => $resp !== '' ? $resp : (!empty($r['error']) ? $r['error'] : ($ok ? '已推送到微信 ClawBot' : 'ClawBot 推送失败'))];
+    }
     if ($type === 'webhook') {
         $tpl = (string)($ch['url'] ?? '');
         if (trim($tpl) === '') return ['ok' => false, 'code' => 0, 'resp' => 'Webhook 地址未填写'];
@@ -344,11 +368,63 @@ function shop_push_log($orderNo, $event, $channel, $code, $resp, $ok) {
     }
 }
 
-function shop_push_log_clear() {
+function shop_push_log_clear($days = 0) {
     $db = shop_db();
     if (!$db) return 0;
-    try { return (int)$db->exec("DELETE FROM push_log"); }
-    catch (Throwable $e) { return 0; }
+    $days = (int)$days;
+    try {
+        if ($days <= 0) {
+            return (int)$db->exec("DELETE FROM push_log");
+        }
+        $st = $db->prepare('DELETE FROM push_log WHERE created_at < ?');
+        $st->execute([date('Y-m-d H:i:s', time() - $days * 86400)]);
+        return (int)$st->rowCount();
+    } catch (Throwable $e) {
+        return 0;
+    }
+}
+
+/** 分页查询推送日志（关键词 / 通道 / 结果过滤） */
+
+
+function shop_push_logs_list($opts = []) {
+    $db = shop_db();
+    if (!$db) return ['total' => 0, 'rows' => [], 'page' => 1, 'pages' => 0, 'per' => 20];
+    $q = trim((string)($opts['q'] ?? ''));
+    $result = trim((string)($opts['result'] ?? ''));
+    $channel = trim((string)($opts['channel'] ?? ''));
+    $page = max(1, (int)($opts['page'] ?? 1));
+    $per = max(1, min(100, (int)($opts['per'] ?? 20)));
+    $where = [];
+    $args = [];
+    if ($result === 'success' || $result === '1') {
+        $where[] = 'success = 1';
+    } elseif ($result === 'fail' || $result === '0') {
+        $where[] = 'success = 0';
+    }
+    if ($channel !== '') {
+        $where[] = 'channel = ?';
+        $args[] = $channel;
+    }
+    if ($q !== '') {
+        $where[] = '(order_no LIKE ? OR event LIKE ? OR channel LIKE ? OR response LIKE ?)';
+        $like = '%' . $q . '%';
+        array_push($args, $like, $like, $like, $like);
+    }
+    $ws = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
+    try {
+        $st = $db->prepare("SELECT COUNT(*) FROM push_log $ws");
+        $st->execute($args);
+        $total = (int)$st->fetchColumn();
+        $pages = $per > 0 ? (int)ceil($total / $per) : 0;
+        if ($pages > 0 && $page > $pages) $page = $pages;
+        $off = ($page - 1) * $per;
+        $st = $db->prepare("SELECT * FROM push_log $ws ORDER BY id DESC LIMIT $per OFFSET $off");
+        $st->execute($args);
+        return ['total' => $total, 'rows' => $st->fetchAll(PDO::FETCH_ASSOC), 'page' => $page, 'pages' => $pages, 'per' => $per];
+    } catch (Throwable $e) {
+        return ['total' => 0, 'rows' => [], 'page' => 1, 'pages' => 0, 'per' => $per];
+    }
 }
 
 function shop_push_log_count() {
@@ -392,24 +468,35 @@ function shop_push_channels($onlyEnabled = true) {
         $ch['key'] = $key;
         $out[$key] = $ch;
     }
+    $claw = $cfg['push']['clawbot'] ?? null;
+    if (is_array($claw) && (!$onlyEnabled || !empty($claw['enable']))) {
+        $claw['key'] = 'wechat_clawbot';
+        $claw['type'] = 'wechat_clawbot';
+        $out['wechat_clawbot'] = $claw;
+    }
     return $out;
 }
 
 function shop_push_dispatch($event, array $order, $ignoreEventFilter = false) {
     $cfg = shop_config();
-    if (empty($cfg['push']['enable'])) return;
-
-    $events = (array)($cfg['push']['on_events'] ?? []);
-    if (!$ignoreEventFilter && !in_array($event, $events, true)) return;
-
     $channels = shop_push_channels(true);
     if (!$channels) return;
 
     $vars  = shop_order_vars($order, $event);
-    $text  = shop_push_render($cfg['push']['template'] ?? '{order_no}', $vars);
+    $globalText = shop_push_render($cfg['push']['template'] ?? '{order_no}', $vars);
+    $globalTitle = shop_push_render((string)($cfg['push']['title'] ?? '【{site}】{event_label}'), $vars);
+    if (trim($globalTitle) === '') $globalTitle = '【' . ($vars['site'] ?: '新订单') . '】' . $vars['event_label'];
 
-    $title = shop_push_render((string)($cfg['push']['title'] ?? '【{site}】{event_label}'), $vars);
-    if (trim($title) === '') $title = '【' . ($vars['site'] ?: '新订单') . '】' . $vars['event_label'];
+    $payloads = [];
+    foreach ($channels as $key => $ch) {
+        $tpl = trim((string)($ch['template'] ?? ''));
+        $text = $tpl !== '' ? shop_push_render($tpl, $vars) : $globalText;
+        $text = str_replace(['\\n', '\\r'], ["\n", "\r"], (string)$text);
+        $titleTpl = trim((string)($ch['title'] ?? ''));
+        $title = $titleTpl !== '' ? shop_push_render($titleTpl, $vars) : $globalTitle;
+        if (trim($title) === '') $title = $globalTitle;
+        $payloads[$key] = ['text' => $text, 'title' => $title];
+    }
 
     $db = shop_db();
     $queueIds = [];
@@ -421,7 +508,7 @@ function shop_push_dispatch($event, array $order, $ignoreEventFilter = false) {
                     mb_substr($vars['order_no'], 0, 32),
                     mb_substr($event, 0, 16),
                     mb_substr($key, 0, 32),
-                    $text,
+                    $payloads[$key]['text'],
                     time(),
                     'pending',
                     date('Y-m-d H:i:s'),
@@ -434,7 +521,7 @@ function shop_push_dispatch($event, array $order, $ignoreEventFilter = false) {
     }
 
     foreach ($channels as $key => $ch) {
-        $r = shop_push_send_channel($ch, $title, $text);
+        $r = shop_push_send_channel($ch, $payloads[$key]['title'], $payloads[$key]['text'], $vars);
         shop_push_log($vars['order_no'], $event, $key, $r['code'], $r['resp'], $r['ok']);
 
         if ($db && isset($queueIds[$key])) {
@@ -452,14 +539,11 @@ function shop_push_dispatch($event, array $order, $ignoreEventFilter = false) {
         }
     }
 }
-
 function shop_push_process_queue($limit = 5, $budgetSec = 6) {
     $db = shop_db();
     if (!$db) return 0;
 
     $cfg = shop_config();
-    if (empty($cfg['push']['enable'])) return 0;
-
     $channels = shop_push_channels(true);
     if (!$channels) return 0;
 
@@ -470,6 +554,9 @@ function shop_push_process_queue($limit = 5, $budgetSec = 6) {
     $maxAttempts = 8;
 
     try {
+        // 回收超过 5 分钟仍处于 sending 的任务（例如发送中进程被重启）。
+        $db->prepare("UPDATE push_queue SET status='pending' WHERE status='sending' AND next_try <= ?")
+           ->execute([time()]);
         $st = $db->prepare("SELECT * FROM push_queue WHERE status='pending' AND next_try <= ? ORDER BY id ASC LIMIT $limit");
         $st->execute([time()]);
         $rows = $st->fetchAll();
@@ -498,13 +585,22 @@ function shop_push_process_queue($limit = 5, $budgetSec = 6) {
         if (!$vars) {
             $vars = shop_order_vars(['order_no' => (string)$row['order_no']], (string)$row['event']);
         }
-        $title = shop_push_render((string)($site['push']['title'] ?? '【{site}】{event_label}'), $vars);
+        $ch = $channels[$key];
+        // 原子抢占：多个工作进程/请求只会有一个把同一条任务从 pending 改成 sending。
+        $claim = $db->prepare("UPDATE push_queue SET status='sending', next_try=? WHERE id=? AND status='pending'");
+        $claim->execute([time() + 300, $row['id']]);
+        if ($claim->rowCount() !== 1) continue;
+        $titleTpl = trim((string)($ch['title'] ?? ''));
+        $title = $titleTpl !== '' ? shop_push_render($titleTpl, $vars) : shop_push_render((string)($site['push']['title'] ?? '【{site}】{event_label}'), $vars);
         if (trim($title) === '') {
             $title = '【' . (($site['page_title'] ?? '') ?: '新订单') . '】' . $vars['event_label'];
         }
         $text  = (string)$row['payload'];
+        $tpl = trim((string)($ch['template'] ?? ''));
+        if ($tpl !== '') $text = shop_push_render($tpl, $vars);
+        $text = str_replace(['\\n', '\\r'], ["\n", "\r"], (string)$text);
 
-        $r = shop_push_send_channel($channels[$key], $title, $text);
+        $r = shop_push_send_channel($ch, $title, $text, $vars);
         shop_push_log((string)$row['order_no'], (string)$row['event'], $key, $r['code'], $r['resp'], $r['ok']);
 
         $attempts = (int)$row['attempts'] + 1;
@@ -556,12 +652,15 @@ function shop_push_send_test($channelKey) {
         'created_at'    => date('Y-m-d H:i:s'),
     ];
     $vars  = shop_order_vars($dummy, 'test');
-    $text  = shop_push_render($cfg['push']['template'] ?? '{order_no}', $vars);
+    $tpl = trim((string)($ch['template'] ?? ''));
+    $text  = shop_push_render($tpl !== '' ? $tpl : ($cfg['push']['template'] ?? '{order_no}'), $vars);
+    $text = str_replace(['\\n', '\\r'], ["\n", "\r"], (string)$text);
 
-    $title = shop_push_render((string)($cfg['push']['title'] ?? '【{site}】{event_label}'), $vars);
+    $titleTpl = trim((string)($ch['title'] ?? ''));
+    $title = $titleTpl !== '' ? shop_push_render($titleTpl, $vars) : shop_push_render((string)($cfg['push']['title'] ?? '【{site}】{event_label}'), $vars);
     if (trim($title) === '') $title = '【测试推送】' . ($vars['site'] ?: '商城下单');
 
-    $r = shop_push_send_channel($ch, $title, $text);
+    $r = shop_push_send_channel($ch, $title, $text, $vars);
     shop_push_log('TEST', 'test', $channelKey, $r['code'], $r['resp'], $r['ok']);
 
     return [

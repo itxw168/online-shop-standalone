@@ -33,6 +33,7 @@ function try_download($url, $dest) {
     if (!$fp) return 0;
     $ok = false;
     if (function_exists('curl_init')) {
+        $verifyTls = (string)getenv('SHOP_ALLOW_INSECURE_TLS') !== '1';
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_FILE           => $fp,
@@ -40,8 +41,8 @@ function try_download($url, $dest) {
             CURLOPT_CONNECTTIMEOUT => 15,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_MAXREDIRS      => 4,
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => 0,
+            CURLOPT_SSL_VERIFYPEER => $verifyTls,
+            CURLOPT_SSL_VERIFYHOST => $verifyTls ? 2 : 0,
             CURLOPT_USERAGENT      => 'ip2region-fetch/1.0',
         ]);
         $ok = curl_exec($ch);
@@ -52,7 +53,7 @@ function try_download($url, $dest) {
         $body = @file_get_contents($url, false, stream_context_create(['http' => [
             'timeout' => 180, 'follow_location' => 1, 'max_redirects' => 4,
             'header' => "User-Agent: ip2region-fetch/1.0\r\n",
-        ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]));
+        ], 'ssl' => ['verify_peer' => (string)getenv('SHOP_ALLOW_INSECURE_TLS') !== '1', 'verify_peer_name' => (string)getenv('SHOP_ALLOW_INSECURE_TLS') !== '1']]));
         if (is_string($body) && $body !== '') { fwrite($fp, $body); $ok = true; }
     }
     fclose($fp);

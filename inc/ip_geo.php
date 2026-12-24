@@ -68,6 +68,7 @@ function ip_geo_reserved_label($ip) {
 }
 
 function ip_geo_http($url, $timeout = 4) {
+    $verifyTls = (string)getenv('SHOP_ALLOW_INSECURE_TLS') !== '1';
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
         curl_setopt_array($ch, [
@@ -76,8 +77,8 @@ function ip_geo_http($url, $timeout = 4) {
             CURLOPT_CONNECTTIMEOUT => min(3, $timeout),
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_MAXREDIRS      => 2,
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => 0,
+            CURLOPT_SSL_VERIFYPEER => $verifyTls,
+            CURLOPT_SSL_VERIFYHOST => $verifyTls ? 2 : 0,
             CURLOPT_USERAGENT      => 'shop-admin-ipgeo/1.0',
         ]);
         $body = curl_exec($ch);
@@ -90,7 +91,7 @@ function ip_geo_http($url, $timeout = 4) {
         'timeout'       => $timeout,
         'ignore_errors' => true,
         'header'        => "User-Agent: shop-admin-ipgeo/1.0\r\n",
-    ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+    ], 'ssl' => ['verify_peer' => $verifyTls, 'verify_peer_name' => $verifyTls]]);
     $body = @file_get_contents($url, false, $ctx);
     return is_string($body) ? $body : '';
 }
@@ -624,6 +625,13 @@ function ip_geo_lookup($ip, $useCache = true) {
             $out['source'] = $hit['source'];
             return $out;
         }
+    }
+
+    // 在线 IP 归属地默认关闭，由后台「限流记录 → 在线 IP 归属地查询」开关显式控制。
+    $geoCfg = function_exists('shop_config') ? shop_config(true) : [];
+    if (empty($geoCfg['privacy']['enable_ip_geo'])) {
+        $out['note'] = '在线 IP 归属地已关闭（可在后台“限流记录 → 在线 IP 归属地查询”开启）';
+        return $out;
     }
 
     $on = ip_geo_online($ip);

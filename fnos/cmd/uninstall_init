@@ -1,3 +1,7 @@
 #!/bin/bash
-# uninstall_init:生命周期钩子，Docker Compose 由应用中心管理。
-exit 0
+# 卸载前校验说明；卸载动作由应用中心管理 Docker Compose。
+if [ "${wizard_data_action:-keep}" = "keep" ] || [ "${wizard_data_action:-keep}" = "delete" ]; then
+    exit 0
+fi
+echo "卸载已取消：无效的数据处理选项。" >&2
+exit 1

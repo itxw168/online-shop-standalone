@@ -11,6 +11,8 @@ header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
 
 $cfg      = shop_config();
+$brandFav = trim((string)($cfg['branding']['favicon_url'] ?? ''));
+if ($brandFav === '') $brandFav = './assets/favicon.png';
 $cats     = shop_categories();
 $products = shop_products_public();
 $dbReady  = shop_db_available();
@@ -31,6 +33,7 @@ foreach ($products as $p) {
         'cat_name'   => shop_category_name((string)($p['category'] ?? '')),
         'tags'       => array_values(array_filter(array_map('strval', (array)($p['tags'] ?? [])))),
         'desc'       => (string)($p['desc'] ?? ''),
+        'desc_text'  => shop_plain_text((string)($p['desc'] ?? ''), true),
         'image'      => (string)($p['image'] ?? ''),
         'icon'       => (string)($p['icon'] ?? ''),
         'price'      => shop_price($p['price'] ?? 0),
@@ -89,7 +92,7 @@ $clientConfig = [
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?php echo htmlspecialchars($cfg['page_title']); ?> | 在线商城</title>
 <meta name="description" content="<?php echo htmlspecialchars($cfg['page_subtitle']); ?>">
-<link rel="icon" href="https://vip.123pan.cn/1814921676/yk6baz03t0n000dcy3hrlqc16aw5wollDIYPAdrvDIQ0ApxwAwe1Aa==.png" type="image/png">
+<link rel="icon" href="<?php echo htmlspecialchars($brandFav, ENT_QUOTES, 'UTF-8'); ?>" type="image/png">
 <script>(function(){try{var t=localStorage.getItem('shopTheme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
 <style>
 :root{
@@ -221,7 +224,7 @@ html[data-theme="dark"] .warn-box{background:#3b1215;border-color:#7f1d1d;color:
   background:var(--card);border-radius:18px;width:100%;max-width:560px;box-shadow:0 28px 70px rgba(0,0,0,.35);
   animation:pop .22s ease-out;max-height:calc(100vh - 36px);display:flex;flex-direction:column;border:1px solid var(--line);
 }
-.modal.pay{max-width:470px;}
+.modal.pay{max-width:860px;}
 @keyframes pop{from{opacity:0;transform:translateY(-14px) scale(.97);}to{opacity:1;transform:none;}}
 .modal-head{
   display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line);flex-shrink:0;
@@ -271,6 +274,49 @@ html[data-theme="dark"]{
 .fg textarea{resize:vertical;min-height:56px;line-height:1.6;}
 .fg input:focus,.fg textarea:focus,.fg select:focus{border-color:var(--brand);background:var(--card);box-shadow:0 0 0 3px rgba(59,130,246,.13);}
 .fg .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.contact-note{font-size:12px;color:var(--muted);line-height:1.65;margin:-6px 0 12px;}
+
+/* 预约时段下拉：与后台 AdminSelect 的圆角、描边、箭头、浮层和选中态保持一致 */
+.book-select{position:relative;width:100%;font-family:inherit;}
+.book-select__control{
+  box-sizing:border-box;display:inline-flex;width:100%;height:41px;padding:0 12px;
+  font-family:inherit;font-size:14px;line-height:1;color:var(--text);
+  background:var(--card);border:1px solid var(--line);border-radius:6px;outline:none;
+  align-items:center;justify-content:space-between;gap:8px;text-align:left;cursor:pointer;
+  transition:border-color .2s,box-shadow .2s;
+}
+.book-select__control:hover{border-color:var(--brand);}
+.book-select.is-open .book-select__control,
+.book-select__control:focus-visible{border-color:var(--brand);box-shadow:0 0 0 3px rgba(59,130,246,.16);}
+.book-select__value{
+  display:block;flex:1;min-width:0;height:100%;line-height:39px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.book-select__value.is-placeholder{color:var(--muted);}
+.book-select__arrow{
+  display:block;width:14px;height:14px;flex-shrink:0;color:var(--muted);
+  transition:transform .2s;
+}
+.book-select.is-open .book-select__arrow{transform:rotate(180deg);}
+.book-select__menu{
+  position:fixed;z-index:3000;box-sizing:border-box;width:max-content;
+  max-width:min(20rem,calc(100vw - 16px));padding:6px;overflow-y:auto;
+  background:var(--card);border:1px solid var(--line);border-radius:8px;
+  box-shadow:0 10px 25px rgba(15,23,42,.16);
+}
+.book-select__menu[hidden]{display:none;}
+.book-select__option{
+  box-sizing:border-box;display:flex;width:100%;height:32px;padding:0 10px;
+  font-family:inherit;font-size:13px;line-height:1;color:var(--text);white-space:nowrap;
+  cursor:pointer;background:transparent;border:0;border-radius:6px;
+  align-items:center;gap:8px;text-align:left;transition:background .15s;
+}
+.book-select__option:hover,.book-select__option:focus-visible{background:rgba(100,116,139,.12);outline:none;}
+.book-select__option.is-selected{font-weight:500;color:var(--brand);background:rgba(59,130,246,.12);}
+.book-select__option-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.book-select__check{display:none;flex-shrink:0;font-weight:700;}
+.book-select__option.is-selected .book-select__check{display:block;}
+.fg.invalid .book-select__control{border-color:#ef4444;}
 
 .fg2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;}
 .fg .err{color:#ef4444;font-size:12.5px;margin-top:5px;display:none;}
@@ -320,60 +366,123 @@ html[data-theme="dark"]{
 .btn-success{background:linear-gradient(135deg,#10b981,#059669);color:#fff;box-shadow:0 6px 18px rgba(16,185,129,.3);}
 .btn-success:hover:not(:disabled){filter:brightness(1.07);}
 
-.pm-label{font-size:12.5px;color:var(--muted);text-align:center;margin:0 0 8px;}
-.pay-methods{display:flex;gap:7px;justify-content:center;flex-wrap:wrap;margin:0 0 13px;}
+/* 付款弹窗：左列收款码/备注码，右列金额与订单信息，宽屏双栏、窄屏紧凑双栏。 */
+.modal.pay .modal-body{padding:14px 20px 16px;}
+.pay-layout{display:grid;grid-template-columns:minmax(220px,.82fr) minmax(0,1.18fr);gap:14px;align-items:stretch;}
+.pay-pane{min-width:0;border-radius:14px;}
+.pay-pane-qr{display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px;border:1px solid rgba(59,130,246,.22);background:linear-gradient(155deg,rgba(59,130,246,.085),rgba(14,165,233,.035));}
+.pay-pane-info{display:flex;flex-direction:column;gap:10px;padding:2px 0;min-width:0;}
+.pay-pane-info.pay-pane-solo{max-width:560px;margin:0 auto;width:100%;}
+.pay-pane-qr .pm-label{margin:0;}
+.pay-pane-qr .pay-methods{margin:0;}
+.pm-label{font-size:12px;color:var(--muted);text-align:center;margin:0 0 7px;}
+.pay-methods{display:flex;gap:7px;justify-content:center;flex-wrap:wrap;margin:0 0 10px;}
 .pm-btn{
   font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;
   display:inline-flex;align-items:center;gap:4px;
-  padding:6px 15px;border-radius:20px;transition:.15s;line-height:1.5;
-  border:1px solid var(--line);background:var(--shell);color:var(--ink2);
+  padding:6px 14px;border-radius:20px;transition:.15s;line-height:1.5;
+  border:1px solid var(--line);background:var(--card);color:var(--muted);
 }
 .pm-btn:hover{border-color:var(--brand);color:var(--brand);}
 .pm-btn.on{background:var(--brand);border-color:var(--brand);color:#fff;box-shadow:0 2px 8px rgba(59,130,246,.25);}
-.qr-zone{text-align:center;padding:6px 0 16px;}
-
-.qr-zone img{
+.pay-pane-qr img{
   display:block;margin:0 auto;width:auto;height:auto;
-
-  max-width:min(240px,58vw);max-height:min(240px,34vh);
-  border-radius:12px;border:1px solid var(--line);
+  max-width:min(220px,100%);max-height:min(220px,29vh);
+  border-radius:12px;border:1px solid var(--line);background:#fff;padding:4px;
 }
-.qr-zone .qr-missing{
-  max-width:min(240px,58vw);height:150px;margin:0 auto;border-radius:12px;border:2px dashed var(--line);
-  display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px;text-align:center;padding:16px;line-height:1.7;
+.pay-pane-qr .qr-missing{
+  width:min(210px,100%);height:136px;margin:0 auto;border-radius:12px;border:2px dashed var(--line);
+  display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12.5px;text-align:center;padding:12px;line-height:1.65;background:rgba(255,255,255,.35);
 }
-.qr-tip{font-size:12.5px;color:var(--muted);margin-top:9px;}
+html[data-theme="dark"] .pay-pane-qr .qr-missing{background:rgba(255,255,255,.03);}
+.qr-tip{font-size:12px;color:var(--muted);margin-top:0;text-align:center;line-height:1.55;}
 .qr-expire{
-  display:inline-block;margin-top:8px;padding:5px 12px;border-radius:9px;
-  font-size:12.5px;line-height:1.6;color:#92400e;
+  display:inline-block;margin-top:0;padding:5px 10px;border-radius:9px;text-align:center;
+  font-size:12px;line-height:1.55;color:#92400e;
   background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35);
 }
 .qr-expire b{color:#b45309;}
 html[data-theme="dark"] .qr-expire{color:#fcd34d;background:rgba(245,158,11,.16);border-color:rgba(245,158,11,.4);}
 html[data-theme="dark"] .qr-expire b{color:#fde68a;}
 .code-zone{
-  border:1px dashed rgba(59,130,246,.4);border-radius:10px;padding:8px 11px;margin-bottom:10px;
+  border:1px dashed rgba(59,130,246,.4);border-radius:10px;padding:8px 10px;margin-bottom:0;width:100%;
   background:rgba(59,130,246,.05);
 }
-.code-zone .cz-title{font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:5px;display:flex;gap:5px;align-items:center;}
-.code-zone .cz-main{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}
+.code-zone .cz-title{font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:5px;display:flex;gap:5px;align-items:center;justify-content:center;text-align:center;}
+.code-zone .cz-main{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0;}
 .code-big{
-  font-size:24px;font-weight:800;letter-spacing:5px;color:var(--brand);
-  font-family:"SF Mono",Consolas,Monaco,monospace;line-height:1.1;padding-left:4px;word-break:break-all;
+  font-size:23px;font-weight:800;letter-spacing:4px;color:var(--brand);
+  font-family:"SF Mono",Consolas,Monaco,monospace;line-height:1.1;padding-left:2px;word-break:break-all;
 }
-.code-wechat{font-size:14px;font-weight:700;color:var(--brand);word-break:break-all;}
-.cz-btns{display:flex;flex-direction:row;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;}
+.code-wechat{font-size:13px;font-weight:700;color:var(--brand);word-break:break-all;}
+.cz-btns{display:flex;flex-direction:row;gap:5px;flex-shrink:1;flex-wrap:wrap;justify-content:flex-end;max-width:100%;}
 .mini-btn{
-  padding:5px 11px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:12.5px;
-  font-size:12px;cursor:pointer;font-family:inherit;transition:.2s;white-space:nowrap;
+  padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:12px;
+  cursor:pointer;font-family:inherit;transition:.2s;white-space:nowrap;
 }
 .mini-btn:hover{border-color:var(--brand);color:var(--brand);}
-.info-rows{border-top:1px solid var(--line);padding-top:10px;margin-bottom:10px;}
-.info-row{display:flex;justify-content:space-between;gap:14px;font-size:13.5px;padding:4px 0;}
+.pay-amount{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:9px 13px;border-radius:12px;border:1px solid rgba(59,130,246,.2);
+  background:linear-gradient(135deg,rgba(59,130,246,.1),rgba(20,184,166,.075));
+}
+.pay-amount .label{font-size:12.5px;font-weight:600;color:var(--muted);white-space:nowrap;}
+.pay-amount .value{font-size:26px;font-weight:800;line-height:1.1;color:var(--brand);letter-spacing:-.3px;white-space:nowrap;}
+.info-rows{border-top:1px solid var(--line);padding-top:8px;margin-bottom:0;}
+.pay-pane-info .info-rows{border-top:none;padding-top:0;}
+.info-row{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:3.5px 0;}
 .info-row .k{color:var(--muted);flex-shrink:0;}
-.info-row .v{font-weight:600;text-align:right;word-break:break-all;}
+.info-row .v{font-weight:600;text-align:right;word-break:break-word;min-width:0;}
 .info-row.items .v{font-weight:500;}
-.pay-tips{font-size:12px;color:var(--muted);line-height:1.65;text-align:center;margin:10px 0 2px;}
+.order-copy{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px 6px;min-width:0;}
+.order-copy-btn{font:inherit;font-size:11px;font-weight:600;color:var(--brand);background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.22);border-radius:6px;padding:1px 6px;cursor:pointer;line-height:1.6;white-space:nowrap;}
+.order-copy-btn:hover{background:rgba(59,130,246,.18);}
+.pay-tips{font-size:12px;color:var(--muted);line-height:1.65;text-align:left;margin:0;padding:8px 10px;border-radius:9px;background:var(--soft);}
+.modal.pay .modal-foot.pay-foot{padding:12px 20px 14px;gap:8px;flex-wrap:wrap;align-items:stretch;}
+.pay-foot .btn{min-width:0;min-height:42px;padding:10px 12px;border-radius:10px;font-size:13.5px;line-height:1.3;text-decoration:none;white-space:nowrap;}
+.pay-foot .pay-main{flex:2 1 200px;}
+.pay-foot .pay-secondary{flex:1 1 100px;}
+@media (max-width:640px){
+  .modal.pay .modal-body{padding:12px 14px 14px;}
+  .pay-layout{grid-template-columns:minmax(180px,.82fr) minmax(0,1.18fr);gap:11px;}
+  .pay-pane-qr{padding:11px 9px;gap:8px;}
+  .pay-pane-qr img{max-width:min(195px,100%);max-height:min(195px,28vh);}
+  .pay-pane-qr .qr-missing{height:122px;font-size:12px;}
+  .pay-amount{padding:8px 10px;gap:8px;}
+  .pay-amount .value{font-size:23px;}
+  .info-row{font-size:12.5px;gap:7px;padding:3px 0;}
+  .pay-foot .btn{font-size:13px;padding:9px 10px;}
+  .modal.pay .modal-foot.pay-foot{padding:11px 14px 12px;gap:7px;}
+}
+@media (max-width:520px){
+  .mask{padding:10px;}
+  .pay-layout{grid-template-columns:minmax(146px,.86fr) minmax(0,1.14fr);gap:8px;}
+  .pay-pane{border-radius:11px;}
+  .pay-pane-qr{padding:9px 6px;gap:7px;}
+  .pay-pane-qr img{max-width:100%;max-height:158px;border-radius:9px;padding:3px;}
+  .pay-pane-qr .qr-missing{height:112px;padding:7px;font-size:11px;border-radius:9px;}
+  .qr-tip{font-size:11px;}
+  .qr-expire{font-size:11px;padding:4px 6px;}
+  .pay-pane-qr .pay-methods{gap:4px;}
+  .pm-btn{font-size:11px;padding:4px 8px;}
+  .code-zone{padding:6px 5px;}
+  .code-zone .cz-title{font-size:10.5px;gap:3px;margin-bottom:3px;}
+  .code-big{font-size:19px;letter-spacing:2px;}
+  .mini-btn{font-size:10.5px;padding:3px 6px;}
+  .cz-btns{gap:3px;}
+  .pay-amount{padding:7px 8px;gap:5px;}
+  .pay-amount .label{font-size:11px;}
+  .pay-amount .value{font-size:21px;}
+  .info-row{font-size:11.5px;gap:5px;padding:2.5px 0;}
+  .pay-pane-info .info-row:first-child{display:block;}
+  .pay-pane-info .info-row:first-child .k{display:block;margin-bottom:1px;}
+  .pay-pane-info .order-copy{justify-content:space-between;flex-wrap:nowrap;gap:4px;font-size:11px;letter-spacing:-.15px;}
+  .order-copy-btn{font-size:10px;padding:0 4px;}
+  .pay-tips{font-size:11px;padding:6px 8px;}
+  .pay-foot .pay-main{flex-basis:100%;}
+  .pay-foot .pay-secondary{flex:1 1 100px;}
+  .pay-foot .btn{min-height:39px;font-size:12.5px;padding:8px 8px;}
+}
 .status-banner{
   border-radius:11px;padding:10px 13px;font-size:13.5px;line-height:1.65;margin-bottom:11px;display:flex;gap:9px;align-items:flex-start;
 }
@@ -391,7 +500,7 @@ html[data-theme="dark"] .status-banner.warn{background:#3b2a06;color:#fcd34d;bor
 .toast{
   padding:13px 22px;border-radius:12px;font-size:14.5px;font-weight:700;color:#fff;
   box-shadow:0 12px 34px rgba(0,0,0,.26);animation:tin .3s ease-out;line-height:1.6;
-  white-space:pre;width:max-content;max-width:none;
+  white-space:pre-wrap;overflow-wrap:anywhere;max-width:calc(100vw - 32px);
 }
 .toast.ok{background:linear-gradient(135deg,#10b981,#059669);}
 .toast.err{background:linear-gradient(135deg,#ef4444,#dc2626);}
@@ -687,6 +796,31 @@ body.modal-open .pick-bar{ display:none !important; }
 }
 
 .pay-fail{background:#dc2626 !important;border-color:#dc2626 !important;color:#fff !important;white-space:normal !important;line-height:1.45 !important;height:auto !important;min-height:42px;}
+
+/* 富文本文案：只接收服务端清洗后的语义标签，这里统一排版，不承载任何原始属性。 */
+.notice{display:flex;align-items:flex-start;gap:7px;}
+.notice-content{flex:1;min-width:0;}
+.notice-box{display:flex;align-items:flex-start;gap:7px;}
+.shop-rich{overflow-wrap:anywhere;}
+.shop-rich > :first-child{margin-top:0;}
+.shop-rich > :last-child{margin-bottom:0;}
+.shop-rich p{margin:0 0 .45em;color:inherit;font-size:inherit;line-height:inherit;max-width:none;text-align:inherit;}
+.shop-rich p:last-child{margin-bottom:0;}
+.shop-rich h1,.shop-rich h2,.shop-rich h3,.shop-rich h4,.shop-rich h5,.shop-rich h6{margin:.4em 0;font-size:1.08em;font-weight:700;line-height:1.45;letter-spacing:normal;color:inherit;text-align:inherit;}
+.shop-rich ul,.shop-rich ol{margin:.4em 0;padding-left:1.35em;text-align:left;}
+.shop-rich ul{list-style:disc;}
+.shop-rich ol{list-style:decimal;}
+.shop-rich li{margin:.15em 0;}
+.shop-rich blockquote{margin:.45em 0;padding:.15em 0 .15em .75em;border-left:3px solid var(--line,var(--border,#e5e9f2));}
+.shop-rich a{color:var(--brand,var(--primary,#2563eb));text-decoration:underline;}
+.shop-rich hr{margin:.8em 0;border:0;border-top:1px solid var(--line,var(--border,#e5e9f2));}
+.shop-rich code{padding:.1em .3em;border-radius:4px;background:rgba(127,127,127,.1);font-family:Consolas,Monaco,monospace;font-size:.92em;}
+.shop-rich pre{margin:.5em 0;padding:.65em .8em;overflow:auto;border-radius:8px;background:rgba(127,127,127,.08);font-family:Consolas,Monaco,monospace;font-size:.92em;line-height:1.6;white-space:pre-wrap;text-align:left;}
+.shop-rich pre code{padding:0;background:transparent;font-size:inherit;}
+.shop-rich table{width:100%;margin:.5em 0;border-collapse:collapse;table-layout:auto;font-size:.96em;}
+.shop-rich th,.shop-rich td{padding:.35em .5em;border:1px solid var(--line,var(--border,#e5e9f2));text-align:left;vertical-align:top;}
+.shop-rich th{font-weight:700;background:rgba(127,127,127,.06);}
+.shop-rich img{max-width:100%;height:auto;border-radius:8px;vertical-align:middle;}
 </style>
 </head>
 <body>
@@ -707,6 +841,15 @@ $fl1Text   = (string)($cfg['footer_link1_text'] ?? '订单查询');
 $fl1Url    = (string)($cfg['footer_link1_url'] ?? './query.php');
 $fl2Text   = (string)($cfg['footer_link2_text'] ?? '联系我们');
 $fl2Url    = (string)($cfg['footer_link2_url'] ?? './contact.php');
+$showFl1   = trim($fl1Text) !== '' && trim($fl1Url) !== '';
+$showFl2   = trim($fl2Text) !== '' && trim($fl2Url) !== '';
+$legalLinks = shop_legal_footer_items($cfg, 'front');
+$footerNav  = [];
+if ($showFl1) $footerNav[] = '<a href="' . htmlspecialchars($fl1Url) . '" style="color:var(--brand);">' . htmlspecialchars($fl1Text) . '</a>';
+if ($showFl2) $footerNav[] = '<a href="' . htmlspecialchars($fl2Url) . '" style="color:var(--brand);">' . htmlspecialchars($fl2Text) . '</a>';
+foreach ($legalLinks as $lk) {
+    $footerNav[] = '<a href="' . htmlspecialchars($lk['href']) . '" style="color:var(--brand);">' . htmlspecialchars($lk['title']) . '</a>';
+}
 ?>
 <div class="topbar">
   <div class="topbar-inner">
@@ -736,7 +879,7 @@ $fl2Url    = (string)($cfg['footer_link2_url'] ?? './contact.php');
     <h1><?php echo htmlspecialchars($cfg['page_title']); ?></h1>
     <p><?php echo nl2br(htmlspecialchars($cfg['page_subtitle'])); ?></p>
     <?php if (trim((string)$cfg['announcement']) !== ''): ?>
-      <div class="notice">📢 <?php echo nl2br(htmlspecialchars($cfg['announcement'])); ?></div>
+      <div class="notice"><span aria-hidden="true">📢</span><div class="notice-content shop-rich"><?php echo shop_rich_sanitize($cfg['announcement']); ?></div></div>
     <?php endif; ?>
     <?php if (!$dbReady): ?>
       <div class="warn-box">⚠️ 下单功能正在维护中。<?php echo htmlspecialchars(shop_db_unavailable_hint()); ?></div>
@@ -762,13 +905,11 @@ $fl2Url    = (string)($cfg['footer_link2_url'] ?? './contact.php');
 <div class="footer">
   <div><?php echo htmlspecialchars($ftTitle); ?></div>
   <?php if (trim($ftNote) !== ''): ?>
-    <div style="margin-top:5px;"><?php echo nl2br(htmlspecialchars($ftNote)); ?></div>
+    <div class="shop-rich" style="margin-top:5px;"><?php echo shop_rich_sanitize($ftNote); ?></div>
   <?php endif; ?>
-  <?php if (trim($fl1Text) !== '' || trim($fl2Text) !== ''): ?>
-    <div style="margin-top:5px;">
-      <?php if (trim($fl1Text) !== ''): ?><a href="<?php echo htmlspecialchars($fl1Url); ?>" style="color:var(--brand);"><?php echo htmlspecialchars($fl1Text); ?></a><?php endif; ?>
-      <?php if (trim($fl1Text) !== '' && trim($fl2Text) !== ''): ?> · <?php endif; ?>
-      <?php if (trim($fl2Text) !== ''): ?><a href="<?php echo htmlspecialchars($fl2Url); ?>" style="color:var(--brand);"><?php echo htmlspecialchars($fl2Text); ?></a><?php endif; ?>
+  <?php if ($footerNav): ?>
+    <div style="margin-top:5px;display:flex;flex-wrap:nowrap;justify-content:center;align-items:center;gap:0 8px;white-space:nowrap;overflow-x:auto;line-height:2;">
+      <?php echo implode('<span>·</span>', $footerNav); ?>
     </div>
   <?php endif; ?>
 </div>
@@ -810,19 +951,27 @@ $fl2Url    = (string)($cfg['footer_link2_url'] ?? './contact.php');
             </div>
           </div>
         </div>
+        <div class="contact-note">手机号或微信号至少填写一项，用于核对订单、联系服务以及后续凭订单号查询。</div>
 
         <div class="fg" id="fgBook" style="display:none;">
           <label>您什么时间有空<span class="req" id="reqBook">*</span></label>
           <div class="row2">
             <input type="date" id="inBookDate">
-            <select id="inBookSlot">
-              <option value="">选择时段</option>
-              <option value="上午（9:00-12:00）">上午（9:00-12:00）</option>
-              <option value="下午（13:00-18:00）">下午（13:00-18:00）</option>
-              <option value="晚上（19:00-23:00）">晚上（19:00-23:00）</option>
-              <option value="随时都可以">随时都可以</option>
-              <option value="再约时间（下单后协商）">再约时间（下单后协商）</option>
-            </select>
+            <div class="book-select" id="bookSelect">
+              <button type="button" class="book-select__control" id="inBookSlotBtn" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="inBookSlotMenu">
+                <span class="book-select__value is-placeholder" id="inBookSlotLabel">选择时段</span>
+                <svg class="book-select__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <input type="hidden" id="inBookSlot" value="">
+              <div class="book-select__menu" id="inBookSlotMenu" role="listbox" aria-label="选择预约时段" hidden>
+                <button type="button" class="book-select__option" role="option" data-value="" aria-selected="true"><span class="book-select__option-text">选择时段</span><span class="book-select__check" aria-hidden="true">✓</span></button>
+                <button type="button" class="book-select__option" role="option" data-value="上午（9:00-12:00）" aria-selected="false"><span class="book-select__option-text">上午（9:00-12:00）</span><span class="book-select__check" aria-hidden="true">✓</span></button>
+                <button type="button" class="book-select__option" role="option" data-value="下午（13:00-18:00）" aria-selected="false"><span class="book-select__option-text">下午（13:00-18:00）</span><span class="book-select__check" aria-hidden="true">✓</span></button>
+                <button type="button" class="book-select__option" role="option" data-value="晚上（19:00-23:00）" aria-selected="false"><span class="book-select__option-text">晚上（19:00-23:00）</span><span class="book-select__check" aria-hidden="true">✓</span></button>
+                <button type="button" class="book-select__option" role="option" data-value="随时都可以" aria-selected="false"><span class="book-select__option-text">随时都可以</span><span class="book-select__check" aria-hidden="true">✓</span></button>
+                <button type="button" class="book-select__option" role="option" data-value="再约时间（下单后协商）" aria-selected="false"><span class="book-select__option-text">再约时间（下单后协商）</span><span class="book-select__check" aria-hidden="true">✓</span></button>
+              </div>
+            </div>
           </div>
           <div class="err">请选择预约日期与时段</div>
         </div>
@@ -857,7 +1006,7 @@ $fl2Url    = (string)($cfg['footer_link2_url'] ?? './contact.php');
       <button class="modal-close" onclick="closePay()" aria-label="关闭">×</button>
     </div>
     <div class="modal-body" id="payBody"></div>
-    <div class="modal-foot" id="payFoot" style="flex-direction:column;"></div>
+    <div class="modal-foot pay-foot" id="payFoot"></div>
   </div>
 </div>
 
@@ -930,7 +1079,7 @@ function toggleTheme(){
   document.getElementById('themeBtn').textContent = t === 'dark' ? '☀️' : '🌙';
 })();
 
-function toast(msg, type){
+function toast(msg, type, holdMs){
   var w = document.getElementById('toastWrap');
   var d = document.createElement('div');
   var kind = type || 'info';
@@ -938,7 +1087,7 @@ function toast(msg, type){
   d.textContent = msg;
   w.appendChild(d);
 
-  var hold = (kind === 'err') ? 3000 : 2000;
+  var hold = Number(holdMs) > 0 ? Number(holdMs) : ((kind === 'err') ? 3000 : 2000);
   setTimeout(function(){
     d.style.transition = 'opacity .3s, transform .3s';
     d.style.opacity = '0'; d.style.transform = 'translateX(12px)';
@@ -947,6 +1096,11 @@ function toast(msg, type){
 }
 
 var state = { cat:'all', kw:'', picked:{}, orderItems:[], mode:'now', order:null };
+
+function orderSecret(o){
+  o = o || state.order || {};
+  return String(o.phone || o.wechat || '');
+}
 
 function esc(s){
   return String(s == null ? '' : s)
@@ -992,9 +1146,9 @@ function renderHome(){
     if (!items.length) return;
     var rows = items.slice(0, 4).map(function(p){
       var out = p.stock === 0;
-      var mode = p.allow_now ? 'now' : 'booking';
+      var buyable = p.allow_now || p.allow_booking;
       return '<button type="button" class="prod-row" data-pick="' + esc(p.id) + '" aria-checked="false" ' +
-             (out || !CONF.dbReady ? 'disabled' : '') +
+             (out || !buyable || !CONF.dbReady ? 'disabled' : '') +
              ' onclick="togglePick(\'' + esc(p.id) + '\')">' +
              '<span class="dot"></span>' +
              '<span class="nm">' + esc(p.name) + '</span>' +
@@ -1037,7 +1191,7 @@ function renderGrid(){
   var list = PRODUCTS.filter(function(p){
     if (state.cat !== 'all' && p.category !== state.cat) return false;
     if (state.kw){
-      var hay = (p.name + ' ' + p.desc + ' ' + (p.tags || []).join(' ') + ' ' + p.cat_name).toLowerCase();
+      var hay = (p.name + ' ' + (p.desc_text || '') + ' ' + (p.tags || []).join(' ') + ' ' + p.cat_name).toLowerCase();
       if (hay.indexOf(state.kw.toLowerCase()) < 0) return false;
     }
     return true;
@@ -1061,9 +1215,11 @@ function renderGrid(){
     var tags = (p.tags || []).map(function(t){ return '<span class="tag">' + esc(t) + '</span>'; }).join('');
 
     var btns = '';
-    btns += '<button type="button" class="btn-card pick" data-pick="' + esc(p.id) + '" ' +
-            (soldOut || !CONF.dbReady ? 'disabled' : '') +
-            ' onclick="togglePick(\'' + esc(p.id) + '\')">🧾 加入清单</button>';
+    if (p.allow_now || p.allow_booking) {
+      btns += '<button type="button" class="btn-card pick" data-pick="' + esc(p.id) + '" ' +
+              (soldOut || !CONF.dbReady ? 'disabled' : '') +
+              ' onclick="togglePick(\'' + esc(p.id) + '\')">🧾 加入清单</button>';
+    }
     if (p.allow_now){
       btns += '<button class="btn-card buy" ' + (soldOut || !CONF.dbReady ? 'disabled' : '') +
               ' onclick="openOrder(\'' + esc(p.id) + '\',\'now\')">⚡ 立即下单</button>';
@@ -1079,7 +1235,7 @@ function renderGrid(){
       (FOCUS_CAT ? '' : '<div class="cat-badge">' + esc(p.cat_name) + '</div>') +
       '<div class="thumb">' + thumb + '</div>' +
       '<h3>' + esc(p.name) + '</h3>' +
-      '<div class="desc">' + esc(p.desc).replace(/\n/g, '<br>') + '</div>' +
+      '<div class="desc shop-rich">' + (p.desc || '') + '</div>' +
       (tags ? '<div class="tags">' + tags + '</div>' : '') +
       '<div class="price-row"><span class="price">' + money(p.price) + '</span><span class="unit">/ ' + esc(p.unit) + '</span>' +
         (soldOut ? '<span class="stock-out">已售罄</span>'
@@ -1124,6 +1280,7 @@ function togglePick(pid){
   if (!CONF.dbReady){ toast('下单功能正在维护中', 'err'); return; }
   var p = findProduct(pid);
   if (!p) return;
+  if (!p.allow_now && !p.allow_booking){ toast('该商品当前不可下单，请选择其他商品', 'err'); return; }
   if (p.stock === 0){ toast('「' + p.name + '」已售罄', 'err'); return; }
   if (state.picked[pid]) delete state.picked[pid]; else state.picked[pid] = 1;
   syncPickUI();
@@ -1219,9 +1376,21 @@ function openPickOrder(){
   openOrderCart(anyNow ? 'now' : 'booking');
 }
 
+function orderModes(items){
+  var modes = { now: items.length > 0, booking: items.length > 0 && !!CONF.form.enable_booking };
+  items.forEach(function(it){
+    var p = it.p || {};
+    if (!p.allow_now) modes.now = false;
+    if (!p.allow_booking || !CONF.form.enable_booking) modes.booking = false;
+  });
+  return modes;
+}
+
 function openOrder(pid, mode){
   var p = findProduct(pid);
   if (!p) return;
+  var modes = orderModes([{ p:p, qty:1 }]);
+  if (!modes.now && !modes.booking){ toast('该商品当前不可下单', 'err'); return; }
   state.orderItems = [{ p: p, qty: 1 }];
   openOrderCart(mode);
 }
@@ -1231,16 +1400,23 @@ function openOrderCart(mode){
   if (!state.orderItems.length) return;
   var items = state.orderItems;
 
-  var anyNow = false;
-  items.forEach(function(it){ if (it.p.allow_now) anyNow = true; });
-  setMode(mode === 'booking' || !anyNow ? 'booking' : (mode || 'now'));
+  var modes = orderModes(items);
+  if (!modes.now && !modes.booking){ toast('所选商品当前不可下单，请调整清单后重试', 'err'); return; }
+  if (mode === 'booking' && !modes.booking) mode = modes.now ? 'now' : 'booking';
+  if (mode === 'now' && !modes.now) mode = modes.booking ? 'booking' : 'now';
+  setMode(mode || (modes.now ? 'now' : 'booking'));
 
-  var d = new Date(); d.setDate(d.getDate() + 1);
+  var now = new Date(), d = new Date(now.getTime()); d.setDate(d.getDate() + 1);
   var iso = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
-  document.getElementById('inBookDate').value = iso;
-  document.getElementById('inBookDate').min = new Date().toISOString().slice(0,10);
+  var minIso = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0') + '-' + String(now.getDate()).padStart(2,'0');
+  document.getElementById('inBookDate').value = CONF.form.require_book_time ? iso : '';
+  document.getElementById('inBookDate').min = minIso;
 
-  document.getElementById('formNotice').textContent = '🔒 ' + CONF.form.notice;
+  var noticeEl = document.getElementById('formNotice');
+  noticeEl.innerHTML = CONF.form.notice
+    ? '<span aria-hidden="true">🔒</span><div class="notice-content shop-rich">' + CONF.form.notice + '</div>'
+    : '';
+  noticeEl.style.display = CONF.form.notice ? '' : 'none';
   document.getElementById('reqWechat').style.visibility = CONF.form.require_wechat ? 'visible' : 'hidden';
   document.getElementById('reqPhone').style.visibility  = CONF.form.require_phone ? 'visible' : 'hidden';
 
@@ -1253,10 +1429,21 @@ function openOrderCart(mode){
 function closeOrder(){ document.getElementById('orderMask').classList.remove('show'); syncPickBarVisibility(); }
 
 function setMode(m){
+  var modes = orderModes(state.orderItems);
+  if (m === 'now' && !modes.now) {
+    if (modes.booking) { m = 'booking'; toast('所选商品仅支持提前预约', 'info'); } else return;
+  }
+  if (m === 'booking' && !modes.booking) {
+    if (modes.now) { m = 'now'; toast('所选商品仅支持立即下单', 'info'); } else return;
+  }
   state.mode = m;
+  document.getElementById('segNow').disabled = !modes.now;
+  document.getElementById('segBook').disabled = !modes.booking;
   document.getElementById('segNow').classList.toggle('active', m === 'now');
   document.getElementById('segBook').classList.toggle('active', m === 'booking');
   document.getElementById('fgBook').style.display = (m === 'booking') ? '' : 'none';
+  var reqBook = document.getElementById('reqBook');
+  if (reqBook) reqBook.style.display = CONF.form.require_book_time ? '' : 'none';
 }
 
 function renderSummary(){
@@ -1293,9 +1480,12 @@ function submitOrder(){
 
   var bad = false;
   if (!name){ markInvalid('fgName'); bad = true; }
+  var phoneDigits = phone.replace(/\D/g,'');
   if (CONF.form.require_wechat && wechat.length < 2){ markInvalid('fgWechat'); bad = true; }
-  if (CONF.form.require_phone && phone.replace(/\D/g,'').length < 5){ markInvalid('fgPhone'); bad = true; }
-  if (state.mode === 'booking' && (!bd || !bs)){ markInvalid('fgBook'); bad = true; }
+  if (CONF.form.require_phone && phoneDigits.length < 5){ markInvalid('fgPhone'); bad = true; }
+  // 即使后台把两项都设为选填，订单后续核对/查询仍至少需要一种联系方式。
+  if (wechat === '' && phoneDigits === ''){ markInvalid('fgWechat'); markInvalid('fgPhone'); bad = true; }
+  if (state.mode === 'booking' && CONF.form.require_book_time && (!bd || !bs)){ markInvalid('fgBook'); bad = true; }
   if (bad){ toast('请检查标红的必填项', 'err'); return; }
 
   var btn = document.getElementById('submitBtn');
@@ -1342,6 +1532,7 @@ function statusBanner(o){
   if (s === 'processing')      return '<div class="status-banner ok">🔧 <div><b>服务处理中</b><br>技术员正在为您处理，请留意联系方式。</div></div>';
   if (s === 'completed')       return '<div class="status-banner ok">🎉 <div><b>订单已完成</b><br>感谢您的信任，如有问题请联系管理员。</div></div>';
   if (s === 'cancelled')       return '<div class="status-banner warn">🚫 <div><b>订单已取消</b><br>如需继续服务，请重新下单或联系管理员。</div></div>';
+  if (s === 'expired')         return '<div class="status-banner warn">⌛ <div><b>订单已超时失效</b><br>如您已经完成付款，请点击下方「已完成扫码支付」提交核实，或联系管理员。</div></div>';
   if (s === 'refunding' || s === 'refunded') return '<div class="status-banner warn">💰 <div><b>' + esc(o.status_label) + '</b></div></div>';
   return '<div class="status-banner wait">ℹ️ <div><b>' + esc(o.status_label) + '</b></div></div>';
 }
@@ -1349,79 +1540,83 @@ function statusBanner(o){
 function showPay(o, pay){
   if (!pay) pay = CONF.pay;
   state.pay = pay;
-  var canPay = (o.status === 'pending_payment' || o.status === 'payment_failed');
+  var canPay = (o.status === 'pending_payment' || o.status === 'payment_failed' || o.status === 'expired');
   var html = statusBanner(o);
+  var payLeft = '';
 
   if (canPay){
-    html += '<div class="qr-zone">';
+    payLeft += '<div class="pay-pane pay-pane-qr">';
     var pmList = payMethods();
     if (o.pay_method && !state.payMethod) state.payMethod = o.pay_method;
     var pmCur  = payActiveQr();
     var pmSel  = state.payMethod || (pmList[0] ? pmList[0].k : '');
+    if (pmList.length && !state.payMethod) state.payMethod = pmSel;
     if (pmList.length > 1){
-      html += '<div class="pm-label">请选择支付方式</div>';
-      html += '<div class="pay-methods">';
+      payLeft += '<div class="pm-label">请选择支付方式</div>';
+      payLeft += '<div class="pay-methods">';
       pmList.forEach(function(m, i){
-        html += '<button type="button" class="pm-btn' + (m.k === pmSel ? ' on' : '') + '" data-pm="' + esc(m.k) + '" onclick="pickPayMethod(\'' + esc(m.k) + '\',this)">' + m.i + ' ' + esc(m.n) + '</button>';
+        payLeft += '<button type="button" class="pm-btn' + (m.k === pmSel ? ' on' : '') + '" data-pm="' + esc(m.k) + '" onclick="pickPayMethod(\'' + esc(m.k) + '\',this)">' + m.i + ' ' + esc(m.n) + '</button>';
       });
-      html += '</div>';
+      payLeft += '</div>';
     }
     if (pmCur){
-      html += '<img class="qr-zoomable" id="payQrImg" src="' + esc(pmCur) + '" alt="收款码" title="点击放大" onclick="openQrZoom()" referrerpolicy="no-referrer" ' +
-              'onerror="this.onerror=null;this.outerHTML=\'<div class=&quot;qr-missing&quot;>收款码图片加载失败<br>请联系管理员</div>\'">';
-      html += '<div class="qr-tip">' + (pay.qr_tip ? esc(pay.qr_tip) + ' · ' : '') + '🔍 点击收款码可放大</div>';
+      payLeft += '<img class="qr-zoomable" id="payQrImg" src="' + esc(pmCur) + '" alt="收款码" title="点击放大" onclick="openQrZoom()" referrerpolicy="no-referrer" ' +
+                 'onerror="this.onerror=null;this.outerHTML=\'<div class=&quot;qr-missing&quot;>收款码图片加载失败<br>请联系管理员</div>\'">';
+      payLeft += '<div class="qr-tip">' + (pay.qr_tip ? esc(pay.qr_tip) + ' · ' : '') + '🔍 点击收款码可放大</div>';
     } else {
-      html += '<div class="qr-missing">管理员尚未配置收款码<br>请点击下方「联系管理员」</div>';
-      if (pay.qr_tip) html += '<div class="qr-tip">' + esc(pay.qr_tip) + '</div>';
+      payLeft += '<div class="qr-missing"><span><b>暂未配置收款码</b><br>可通过下方联系管理员</span></div>';
+      if (pay.qr_tip) payLeft += '<div class="qr-tip">' + esc(pay.qr_tip) + '</div>';
     }
 
     if (pay.expire_minutes > 0){
-      html += '<div class="qr-expire">⏳ 请在 <b>' + pay.expire_minutes + ' 分钟</b>内完成付款，超时订单会自动失效</div>';
+      payLeft += '<div class="qr-expire">⏳ 请在 <b>' + pay.expire_minutes + ' 分钟</b>内付款，超时自动失效</div>';
     }
-    html += '</div>';
 
-    html += '<div class="code-zone">' +
-      '<div class="cz-title">💳 <span>' + (pay.code_mode === 'wechat' ? '付款时请在「备注 / 附言」中填写您的微信' : '付款备注码') + '</span></div>' +
-      '<div class="cz-main">';
-    if (pay.code_mode === 'wechat'){
-      html += '<div class="code-wechat">我的微信：' + esc(o.wechat) + '</div>';
-    } else {
-      html += '<div class="code-big" id="payCodeText">' + esc(o.pay_code) + '</div>' +
-              '<div class="cz-btns">' +
-                (pay.allow_regenerate ? '<button class="mini-btn" onclick="regenCode()">🔄 换一个</button>' : '') +
-                '<button class="mini-btn" onclick="copyText(\'' + esc(o.pay_code) + '\',\'备注码已复制\')">📋 复制</button>' +
-              '</div>';
+    if (pay.code_mode !== 'none') {
+      payLeft += '<div class="code-zone">' +
+        '<div class="cz-title">💳 <span>' + (pay.code_mode === 'wechat' ? '付款时请在「备注 / 附言」中填写您的微信' : '付款备注码') + '</span></div>' +
+        '<div class="cz-main">';
+      if (pay.code_mode === 'wechat'){
+        payLeft += '<div class="code-wechat">我的微信：' + esc(o.wechat) + '</div>';
+      } else {
+        payLeft += '<div class="code-big" id="payCodeText">' + esc(o.pay_code) + '</div>' +
+                   '<div class="cz-btns">' +
+                     (pay.allow_regenerate && o.status === 'pending_payment' ? '<button class="mini-btn" onclick="regenCode()">🔄 换一个</button>' : '') +
+                     '<button class="mini-btn" onclick="copyText(document.getElementById(\'payCodeText\').textContent,\'备注码已复制\')">📋 复制</button>' +
+                   '</div>';
+      }
+      payLeft += '</div></div>';
     }
-    html += '</div></div>';
+    payLeft += '</div>';
   }
 
-  html += '<div class="info-rows">' +
-    '<div class="info-row"><span class="k">订单号</span><span class="v">' + esc(o.order_no) + '</span></div>' +
+  var payInfo = '<div class="pay-amount"><span class="label">应付金额</span><span class="value">' + money(o.amount) + '</span></div>';
+  payInfo += '<div class="info-rows">' +
+    '<div class="info-row"><span class="k">订单号</span><span class="v order-copy"><span>' + esc(o.order_no) + '</span><button type="button" class="order-copy-btn" onclick="copyText(\'' + esc(o.order_no) + '\',\'订单号已复制\')">复制</button></span></div>' +
     '<div class="info-row"><span class="k">联系人</span><span class="v">' + esc(o.name) + '</span></div>' +
     '<div class="info-row"><span class="k">联系方式</span><span class="v">' + esc(o.phone) + '</span></div>' +
     '<div class="info-row items"><span class="k">商品</span><span class="v">' + esc(o.items_text) + '</span></div>' +
     (o.mode === 'booking' && o.book_time ? '<div class="info-row"><span class="k">预约时间</span><span class="v">' + esc(o.book_time) + '</span></div>' : '') +
     (o.remark ? '<div class="info-row"><span class="k">备注</span><span class="v">' + esc(o.remark) + '</span></div>' : '') +
-    '<div class="info-row" style="border-top:1px dashed var(--line);margin-top:7px;padding-top:11px;">' +
-      '<span class="k" style="font-size:15px;font-weight:700;color:var(--text);">应付</span>' +
-      '<span class="v" style="font-size:22px;color:var(--brand);">' + money(o.amount) + '</span></div>' +
   '</div>';
 
-  if (pay.tips) html += '<div class="pay-tips">' + esc(pay.tips) + '</div>';
+  if (pay.tips) payInfo += '<div class="pay-tips shop-rich">' + pay.tips + '</div>';
+  if (canPay){
+    html += '<div class="pay-layout">' + payLeft + '<div class="pay-pane pay-pane-info">' + payInfo + '</div></div>';
+  } else {
+    html += '<div class="pay-pane pay-pane-info pay-pane-solo">' + payInfo + '</div>';
+  }
   document.getElementById('payBody').innerHTML = html;
 
   var foot = '';
   if (canPay){
-    foot += '<button class="btn btn-success" id="paidBtn" style="width:100%;" onclick="markPaid()">✅ 已完成扫码支付</button>' +
-            '<div style="display:flex;gap:10px;width:100%;">' +
-              '<button class="btn btn-ghost" style="flex:1;" onclick="copyText(\'' + esc(o.order_no) + '\',\'订单号已复制\')">📋 复制订单号</button>' +
-              '<button class="btn btn-ghost" style="flex:1;" onclick="goQuery()">🔍 查询订单</button>' +
-            '</div>';
+    foot += '<button class="btn btn-success pay-main" id="paidBtn" onclick="markPaid()">✅ 已完成扫码支付</button>' +
+            '<button class="btn btn-ghost pay-secondary" onclick="goQuery()">🔍 查询订单</button>';
   } else {
-    foot += '<button class="btn btn-ghost" style="width:100%;" onclick="goQuery()">🔍 查询订单进度</button>';
+    foot += '<button class="btn btn-ghost pay-main" onclick="goQuery()">🔍 查询订单进度</button>';
   }
   if (pay.contact_admin_url){
-    foot += '<a class="btn btn-ghost" style="width:100%;" href="' + esc(pay.contact_admin_url) + '" target="_blank" rel="noopener">💬 ' + esc(pay.contact_admin_text || '联系管理员') + '</a>';
+    foot += '<a class="btn btn-ghost pay-secondary" href="' + esc(pay.contact_admin_url) + '" target="_blank" rel="noopener">💬 ' + esc(pay.contact_admin_text || '联系管理员') + '</a>';
   }
   document.getElementById('payFoot').innerHTML = foot;
   document.getElementById('payMask').classList.add('show'); syncPickBarVisibility();
@@ -1462,20 +1657,22 @@ function payActiveQr(){
   return list[0].u;
 }
 function pickPayMethod(k, btn){
-  state.payMethod = k;
-  try {
-    fetch('api.php', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({action:'set_pay_method', order_no:(state.order && state.order.order_no) || '', pay_method:k})
-    });
-  } catch (e) {}
-  var img = document.getElementById('payQrImg');
-  var list = payMethods();
-  for (var i = 0; i < list.length; i++) if (list[i].k === k && img) img.src = list[i].u;
-  var box = btn && btn.parentNode;
-  if (box) Array.prototype.forEach.call(box.querySelectorAll('.pm-btn'), function(b){ b.classList.remove('on'); });
-  if (btn) btn.classList.add('on');
+  if (!state.order || !state.order.order_no || (k !== 'wechat' && k !== 'alipay')) return;
+  fetch('api.php', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({action:'set_pay_method', order_no:state.order.order_no, pay_method:k, secret:orderSecret(state.order)})
+  }).then(function(r){ return r.json(); }).then(function(res){
+    if (!res || !res.ok){ toast((res && res.msg) || '支付方式保存失败，请重试', 'err'); return; }
+    state.payMethod = k;
+    var img = document.getElementById('payQrImg');
+    var list = payMethods();
+    for (var i = 0; i < list.length; i++) if (list[i].k === k && img) img.src = list[i].u;
+    var box = btn && btn.parentNode;
+    if (box) Array.prototype.forEach.call(box.querySelectorAll('.pm-btn'), function(b){ b.classList.remove('on'); });
+    if (btn) btn.classList.add('on');
+    toast('已选择' + (k === 'alipay' ? '支付宝' : '微信支付'), 'ok');
+  }).catch(function(){ toast('网络异常，支付方式未保存，请重试', 'err'); });
 }
 function openQrZoom(){
   var pay = state.pay || CONF.pay;
@@ -1552,7 +1749,7 @@ function markPaid(){
       fetch('api.php', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({action:'mark_paid', order_no:o.order_no, pay_method: state.payMethod || ''})
+        body: JSON.stringify({action:'mark_paid', order_no:o.order_no, pay_method: state.payMethod || '', secret:orderSecret(o)})
       })
       .then(function(r){ return r.json(); })
       .then(function(res){
@@ -1583,7 +1780,7 @@ function regenCode(){
   fetch('api.php', {
     method:'POST',
     headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({action:'regen_code', order_no:o.order_no})
+    body: JSON.stringify({action:'regen_code', order_no:o.order_no, secret:orderSecret(o)})
   })
   .then(function(r){ return r.json(); })
   .then(function(res){
@@ -1597,18 +1794,40 @@ function regenCode(){
 }
 
 function goQuery(){
-  var no = (state.order && state.order.order_no) || getRemembered();
-  location.href = './query.php' + (no ? ('?order_no=' + encodeURIComponent(no)) : '');
+  // 不再把订单号/联系方式放进 URL；查询页会从本机缓存读取并填入订单号。
+  location.href = './query.php';
+}
+
+function readOrderHistory(){
+  var out = [], seen = {};
+  function add(v){
+    v = typeof v === 'string' ? v.trim().slice(0, 40) : '';
+    if (!v || seen[v]) return;
+    seen[v] = true; out.push(v);
+  }
+  try{
+    var arr = JSON.parse(localStorage.getItem('shopOrderHistory') || '[]');
+    if (Object.prototype.toString.call(arr) === '[object Array]') arr.forEach(add);
+  }catch(e){}
+  try{ add(localStorage.getItem('shopLastOrder') || ''); }catch(e){}
+  return out.slice(0, 20);
 }
 
 function rememberOrder(no){
-  try{ localStorage.setItem('shopLastOrder', no); }catch(e){}
+  if (!no) return;
+  var list = readOrderHistory().filter(function(x){ return x !== no; });
+  list.unshift(no);
+  try{
+    localStorage.setItem('shopOrderHistory', JSON.stringify(list.slice(0, 20)));
+    localStorage.setItem('shopLastOrder', no);
+  }catch(e){}
   showFloat(no);
 }
 function getRemembered(){
   try{ return localStorage.getItem('shopLastOrder') || ''; }catch(e){ return ''; }
 }
 function forgetOrder(){
+  // “不再提示”只关闭本次悬浮提醒；本机查询记录仍保留，方便以后选择订单号查询。
   try{ localStorage.removeItem('shopLastOrder'); }catch(e){}
 }
 function showFloat(no){
@@ -1642,6 +1861,148 @@ function dismissFloat(){
   renderPills();
   renderGrid();
   syncPickUI();
+})();
+
+/* 预约时段：原生 select 的浏览器样式太旧，这里用与后台 AdminSelect 同款的浮层下拉。
+   仍把选中的值写入 #inBookSlot，提交订单逻辑无需改变。 */
+(function initBookSlotSelect(){
+  var root = document.getElementById('bookSelect');
+  var btn = document.getElementById('inBookSlotBtn');
+  var menu = document.getElementById('inBookSlotMenu');
+  var input = document.getElementById('inBookSlot');
+  var label = document.getElementById('inBookSlotLabel');
+  if (!root || !btn || !menu || !input || !label) return;
+  var options = Array.prototype.slice.call(menu.querySelectorAll('.book-select__option'));
+  if (!options.length) return;
+  // 浮层挂到 body，避免被弹窗的滚动区域裁切。
+  document.body.appendChild(menu);
+
+  function sync(){
+    var selected = null;
+    options.forEach(function(opt){
+      var on = (opt.getAttribute('data-value') || '') === input.value;
+      opt.classList.toggle('is-selected', on);
+      opt.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (on) selected = opt;
+    });
+    if (selected && input.value !== '') {
+      label.textContent = selected.querySelector('.book-select__option-text').textContent;
+      label.classList.remove('is-placeholder');
+    } else {
+      label.textContent = '选择时段';
+      label.classList.add('is-placeholder');
+    }
+  }
+
+  function place(){
+    var rect = btn.getBoundingClientRect();
+    var rootFont = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    var optionHeight = 2 * rootFont;
+    var maxDropdownHeight = 16.25 * rootFont;
+    var estHeight = Math.min(maxDropdownHeight, Math.max(1, options.length) * optionHeight + 1.5 * rootFont);
+    var spaceBelow = window.innerHeight - rect.bottom - 12;
+    var spaceAbove = rect.top - 12;
+    var top;
+    var maxHeight;
+    if (spaceBelow < estHeight && spaceAbove > spaceBelow) {
+      var height = Math.min(estHeight, Math.max(60, spaceAbove));
+      top = rect.top - height - 6;
+      maxHeight = height;
+    } else {
+      top = rect.bottom + 6;
+      maxHeight = Math.max(60, Math.min(maxDropdownHeight, spaceBelow));
+    }
+    menu.style.left = Math.max(8, rect.left) + 'px';
+    menu.style.minWidth = Math.round(rect.width) + 'px';
+    menu.style.top = Math.max(8, top) + 'px';
+    menu.style.maxHeight = maxHeight + 'px';
+    var mr = menu.getBoundingClientRect();
+    var maxLeft = window.innerWidth - mr.width - 8;
+    if (mr.left > maxLeft) menu.style.left = Math.max(8, maxLeft) + 'px';
+    var maxTop = window.innerHeight - mr.height - 8;
+    if (mr.top > maxTop) menu.style.top = Math.max(8, maxTop) + 'px';
+  }
+
+  function openMenu(focusOption){
+    if (!menu.hidden) return;
+    menu.hidden = false;
+    root.classList.add('is-open');
+    btn.setAttribute('aria-expanded', 'true');
+    place();
+    if (focusOption) {
+      var current = null;
+      options.forEach(function(opt){ if (opt.classList.contains('is-selected')) current = opt; });
+      (current || options[0]).focus();
+    }
+  }
+
+  function closeMenu(returnFocus){
+    if (menu.hidden) return;
+    menu.hidden = true;
+    root.classList.remove('is-open');
+    btn.setAttribute('aria-expanded', 'false');
+    if (returnFocus) btn.focus();
+  }
+
+  function choose(opt){
+    input.value = opt.getAttribute('data-value') || '';
+    sync();
+    var fg = document.getElementById('fgBook');
+    if (fg) fg.classList.remove('invalid');
+    closeMenu(true);
+    try { input.dispatchEvent(new Event('change', {bubbles:true})); } catch (e) {}
+  }
+
+  btn.addEventListener('click', function(){
+    if (menu.hidden) openMenu(false); else closeMenu(true);
+  });
+  btn.addEventListener('keydown', function(e){
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (menu.hidden) {
+        openMenu(true);
+      } else {
+        // 鼠标点开后再按方向键，也应把焦点交给当前选中项。
+        var current = null;
+        options.forEach(function(opt){ if (opt.classList.contains('is-selected')) current = opt; });
+        (current || options[0]).focus();
+      }
+    }
+  });
+  menu.addEventListener('click', function(e){
+    var opt = e.target && e.target.closest ? e.target.closest('.book-select__option') : null;
+    if (opt) choose(opt);
+  });
+  menu.addEventListener('keydown', function(e){
+    var current = options.indexOf(document.activeElement);
+    var next = -1;
+    if (e.key === 'ArrowDown') next = Math.min(options.length - 1, current + 1);
+    else if (e.key === 'ArrowUp') {
+      if (current <= 0) { e.preventDefault(); btn.focus(); return; }
+      next = current - 1;
+    } else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = options.length - 1;
+    else if (e.key === 'Tab') { closeMenu(false); return; }
+    if (next >= 0) { e.preventDefault(); options[next].focus(); }
+  });
+  // 捕获阶段先处理 Esc，避免同时触发页面的关闭订单弹窗。
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && !menu.hidden) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closeMenu(true);
+    }
+  }, true);
+  document.addEventListener('click', function(e){
+    if (menu.hidden) return;
+    if (root.contains(e.target) || menu.contains(e.target)) return;
+    closeMenu(false);
+  });
+  window.addEventListener('resize', function(){ if (!menu.hidden) place(); });
+  window.addEventListener('scroll', function(e){
+    if (!menu.hidden && e.target !== menu) closeMenu(false);
+  }, true);
+  sync();
 })();
 
 document.getElementById('orderMask').addEventListener('click', function(e){ if (e.target === this) closeOrder(); });

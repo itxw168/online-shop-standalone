@@ -14,13 +14,13 @@
   "footer_link2_url": "./contact.php",
   "pay": {
     "qr_mode": "aggregate",
-    "qr_url": "./assets/demo-qr.svg",
+    "qr_url": "",
     "qr_wechat": "",
     "qr_alipay": "",
     "qr_tip": "演示收款码 · 不可支付",
     "payee_name": "演示商城",
     "code_mode": "short",
-    "code_length": 2,
+    "code_length": 3,
     "allow_regenerate": 1,
     "unpaid_expire_minutes": 30,
     "expired_keep_days": 7,
@@ -29,18 +29,18 @@
     "tips": "演示订单不会产生真实扣款；请勿扫描演示二维码付款。"
   },
   "form": {
-    "require_wechat": 0,
-    "require_phone": 0,
+    "require_wechat": 1,
+    "require_phone": 1,
     "require_book_time": 0,
     "enable_remark": 1,
     "enable_booking": 1,
-    "notice": "演示下单只写入本地测试数据库，不会发送通知，也不会产生真实交易。"
+    "notice": "演示下单只写入本地测试数据库，不会发送通知，也不会产生真实交易。提交即表示您已阅读并同意 <a href='./terms.php'>《用户协议》</a> 和 <a href='./privacy.php'>《隐私政策》</a>。"
   },
   "query": {
     "enable": 1,
     "need_phone_tail": 1,
     "page_title": "订单查询",
-    "page_tip": "输入演示下单时填写的手机号或微信号即可查询；演示数据建议使用 123456。"
+    "page_tip": "请同时填写订单号和下单时留的手机号或微信号；订单号会自动保存在当前浏览器并填入，也可手动填写。"
   },
   "push": {
     "enable": 0,

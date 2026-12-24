@@ -52,12 +52,7 @@ function shop_api_arr($key, $default = []) {
 }
 
 function shop_api_ip() {
-    if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-        $parts = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']);
-        return trim($parts[0]);
-    }
-    if (!empty($_SERVER['HTTP_X_REAL_IP'])) return trim($_SERVER['HTTP_X_REAL_IP']);
-    return $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    return shop_client_ip();
 }
 
 function shop_api_same_origin() {
@@ -136,13 +131,22 @@ function shop_api_too_fast($key, $minSec = 3) {
     $file = $dir . '/shop_ts_' . md5($key . '|' . shop_api_ip());
     $now  = time();
 
-    $raw = is_file($file) ? (string)@file_get_contents($file) : '';
+    $fp = @fopen($file, 'c+');
+    if (!$fp) return false;
     $last = 0;
-    if ($raw !== '') {
-        $j = json_decode($raw, true);
-        $last = is_array($j) ? (int)($j['t'] ?? 0) : (int)$raw;
+    if (flock($fp, LOCK_EX)) {
+        $content = stream_get_contents($fp);
+        if (is_string($content) && $content !== '') {
+            $j = json_decode($content, true);
+            $last = is_array($j) ? (int)($j['t'] ?? 0) : (int)$content;
+        }
+        ftruncate($fp, 0);
+        rewind($fp);
+        fwrite($fp, json_encode(['t' => $now, 'ip' => shop_api_ip(), 'b' => (string)$key]));
+        fflush($fp);
+        flock($fp, LOCK_UN);
     }
-    @file_put_contents($file, json_encode(['t' => $now, 'ip' => shop_api_ip(), 'b' => (string)$key]), LOCK_EX);
+    fclose($fp);
     if (random_int(1, 20) === 1) shop_rl_purge();
     return ($last > 0 && ($now - $last) < $minSec);
 }
@@ -180,6 +184,7 @@ function shop_api_pay_payload(array $cfg) {
         'contact_admin_url'  => $url,
         'contact_admin_text' => (string)$pay['contact_admin_text'],
         'tips'               => (string)$pay['tips'],
+        'expire_minutes'     => (int)($pay['unpaid_expire_minutes'] ?? 10),
     ];
 }
 
@@ -205,11 +210,19 @@ function shop_api_order_public(array $o) {
         'created_at'   => $o['created_at'],
         'pay_marked_at'=> $o['pay_marked_at'],
         'verified_at'  => $o['verified_at'],
-        'admin_note'   => $o['admin_note'],
     ];
 }
 
 $action = (string)shop_api_val('action', '');
+
+$mutationActions = ['create', 'mark_paid', 'set_pay_method', 'regen_code'];
+if (in_array($action, $mutationActions, true)) {
+    // 跨站表单无法发送 application/json；写操作统一只接受 JSON。
+    $__ct = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
+    if (strpos($__ct, 'application/json') !== 0) {
+        shop_api_err('请求格式不正确，请从本站页面正常操作');
+    }
+}
 
 if (!shop_api_same_origin()) {
     shop_api_err('请求来源校验失败，请从本站页面正常操作');
@@ -250,15 +263,18 @@ switch ($action) {
         if (mb_strlen($name) < 1 || mb_strlen($name) > 60) {
             shop_api_err('请填写您的称呼（1-60 字）');
         }
+        $phoneDigits = preg_replace('/\D+/', '', $phone);
         if (!empty($cfg['form']['require_wechat']) && mb_strlen($wechat) < 2) {
             shop_api_err('请填写您的微信号');
         }
         if (mb_strlen($wechat) > 64) shop_api_err('微信号过长');
         if (!empty($cfg['form']['require_phone'])) {
-            $digits = preg_replace('/\D+/', '', $phone);
-            if (strlen($digits) < 5 || strlen($digits) > 20) {
+            if (strlen($phoneDigits) < 5 || strlen($phoneDigits) > 20) {
                 shop_api_err('请填写正确的联系电话');
             }
+        }
+        if ($wechat === '' && $phoneDigits === '') {
+            shop_api_err('请至少填写手机号或微信号，用于核对订单和后续查询');
         }
         if (mb_strlen($remark) > 500) shop_api_err('备注内容过长（最多 500 字）');
 
@@ -307,13 +323,19 @@ switch ($action) {
     }
 
     case 'set_pay_method': {
+        if (!shop_api_ratelimit('set_pay_method', 40, 600)) {
+            shop_api_err('操作过于频繁，请稍后再试');
+        }
         $orderNo = (string)shop_api_val('order_no', '');
         $pm      = (string)shop_api_val('pay_method', '');
+        $secret  = (string)shop_api_val('secret', '');
         if ($orderNo === '' || ($pm !== 'wechat' && $pm !== 'alipay')) {
             shop_api_err('参数不正确');
         }
+        if ($secret === '') shop_api_err('请提供下单时的联系方式');
         $order = shop_order_get($orderNo);
         if (!$order) shop_api_err('订单不存在');
+        if (!shop_order_check_owner($order, $secret)) shop_api_err('联系方式与订单不匹配，请核对后重试');
         shop_order_set_pay_method($orderNo, $pm);
         shop_api_out(['ok' => true, 'pay_method' => $pm, 'pay_method_label' => shop_pay_method_label($pm)]);
         break;
@@ -333,7 +355,10 @@ switch ($action) {
         $order = shop_order_get($orderNo);
         if (!$order) shop_api_err('订单不存在，请核对订单号');
 
-        if ($secret !== '' && !shop_order_check_owner($order, $secret)) {
+        if ($secret === '') {
+            shop_api_err('请提供下单时的联系方式');
+        }
+        if (!shop_order_check_owner($order, $secret)) {
             shop_api_err('联系方式与订单不匹配，请核对后重试');
         }
         // 已失效（超时未付款被自动作废）的订单要特殊对待：真实付款是要花时间的 ——
@@ -395,7 +420,7 @@ switch ($action) {
             shop_api_err('订单号与您填写的联系方式不匹配，请核对后重试');
         }
 
-        $pay = in_array($order['status'], ['pending_payment', 'payment_failed'], true)
+        $pay = in_array($order['status'], ['pending_payment', 'payment_failed', 'expired'], true)
             ? shop_api_pay_payload($cfg) : null;
 
         shop_api_out([
@@ -415,7 +440,8 @@ switch ($action) {
             shop_api_err('管理员已关闭更换备注码功能');
         }
         if (($cfg['pay']['code_mode'] ?? 'short') !== 'short') {
-            shop_api_err('当前为「使用微信作为备注码」模式，无需更换');
+            $__codeMode = (string)($cfg['pay']['code_mode'] ?? 'short');
+            shop_api_err($__codeMode === 'none' ? '当前未使用付款备注码，无需更换' : '当前为「使用微信作为备注码」模式，无需更换');
         }
 
         $orderNo = (string)shop_api_val('order_no', '');
@@ -424,7 +450,10 @@ switch ($action) {
         $order = shop_order_get($orderNo);
         if (!$order) shop_api_err('订单不存在');
 
-        if ($secret !== '' && !shop_order_check_owner($order, $secret)) {
+        if ($secret === '') {
+            shop_api_err('请提供下单时的联系方式');
+        }
+        if (!shop_order_check_owner($order, $secret)) {
             shop_api_err('联系方式与订单不匹配，请核对后重试');
         }
         if ($order['status'] !== 'pending_payment') {

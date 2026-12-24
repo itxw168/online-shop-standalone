@@ -1,3 +1,37 @@
 #!/bin/bash
-# install_init:生命周期钩子，Docker Compose 由应用中心管理。
+fail() {
+    echo "$1" >&2
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then echo "$1" >> "$TRIM_TEMP_LOGFILE"; fi
+    exit 1
+}
+# 安装前校验：必须明确同意使用说明与免责声明。
+if [ "${wizard_agree_terms:-}" != "agree" ]; then
+    fail "安装已取消：请阅读使用说明、数据说明与免责声明并选择「我已阅读并同意」后再安装。"
+fi
+# 管理员登录账号：向导默认预填 admin，可自定义；限制为常见英文登录名。
+admin_user="${wizard_admin_user:-admin}"
+if ! printf '%s' "$admin_user" | LC_ALL=C grep -qE '^[A-Za-z0-9_-]{2,32}$'; then
+    fail "安装已取消：后台管理员账号需 2-32 位，只能使用英文字母、数字、下划线或短横线。"
+fi
+# 初始管理员密码由安装向导收集：至少 6 位，只允许英文/数字/常见英文符号，
+# 不能含中文或空格，也不能包含 123/321/111 这类连续或重复数字段。
+pw="${wizard_admin_password:-}"
+if [ "${#pw}" -lt 6 ] || [ "${#pw}" -gt 128 ]; then
+    fail "安装已取消：后台管理员初始密码长度需为 6-128 位。"
+fi
+if ! printf '%s' "$pw" | LC_ALL=C grep -qE '^[!-~]+$'; then
+    fail "安装已取消：管理员密码只能使用英文大小写字母、数字和常见英文符号，不能包含中文或空格。"
+fi
+if printf '%s' "$pw" | LC_ALL=C grep -Eq '(012|123|234|345|456|567|678|789|987|876|765|654|543|432|321|210|000|111|222|333|444|555|666|777|888|999)'; then
+    fail "安装已取消：管理员密码不能包含 123、321、111 这类连续或重复的数字段。"
+fi
+# IPv4 始终开启；wizard_ipv6_bind 只控制 IPv6：::1=关闭公网 IPv6，::=IPv4+IPv6 双栈。
+case "${wizard_ipv6_bind:-::1}" in
+    ::1|::) ;;
+    *) fail "安装已取消：IPv6 监听方式无效，请选择关闭公网 IPv6 或开启 IPv6 双栈监听。" ;;
+esac
+case "${wizard_trust_proxy:-0}" in
+    0|1) ;;
+    *) fail "安装已取消：客户端 IP 识别方式无效，请选择直连或可信反向代理。" ;;
+esac
 exit 0

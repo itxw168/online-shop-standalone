@@ -1,0 +1,1 @@
+import{Ot as e,V as t,f as n,x as r}from"./runtime-core.esm-bundler-Cpv4w2TA.js";import{t as i}from"./fallback-vLDEn7kw.js";import{t as a}from"./objectSpread2-F7K17kIq.js";var o=r(a(a({},{name:`Fallback404Demo`}),{},{__name:`not-found`,setup(r){return(r,a)=>(t(),n(e(i),{status:`404`}))}}));export{o as default};

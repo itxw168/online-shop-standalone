@@ -18,6 +18,8 @@ if (isset($c['enable']) && !$c['enable']) {
 $brand = trim((string)($cfg['brand_name'] ?? '')) !== ''
        ? (string)$cfg['brand_name']
        : (trim((string)($payCfg['payee_name'] ?? '')) !== '' ? (string)$payCfg['payee_name'] : '在线商城');
+$brandFav = trim((string)($cfg['branding']['favicon_url'] ?? ''));
+if ($brandFav === '') $brandFav = './assets/favicon.png';
 
 $cTitle = trim((string)($c['title'] ?? ''))    !== '' ? (string)$c['title']    : '联系' . (string)$c['owner_name'];
 $cSub   = (string)($c['subtitle'] ?? '');
@@ -41,11 +43,12 @@ $extra  = (string)($c['extra'] ?? '');
 $extraLines = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $extra)), function ($x) { return $x !== ''; }));
 
 $tbQuery   = (string)($cfg['topbar_query'] ?? '🔍 查询订单');
-$ftNote    = trim((string)($c['footer_note'] ?? '')) !== ''
-           ? (string)$c['footer_note']
-           : (string)($cfg['footer_note'] ?? '');
+$contactFtNote = trim((string)($c['footer_note'] ?? ''));
+$ftFromPage    = $contactFtNote === '';
+$ftNote        = $ftFromPage ? (string)($cfg['footer_note'] ?? '') : $contactFtNote;
+$contactLegalLinks = shop_legal_footer_items($cfg, 'front');
 
-$hasContact = ($wechat !== '' || $qq !== '' || $phone !== '' || $email !== '');
+$hasContact = ($wechat !== '' || $qq !== '' || $phone !== '' || $email !== '' || $hours !== '');
 $hasDouyin  = ($dyHome !== '' || $dyLive !== '' || $dyId !== '');
 
 function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
@@ -61,6 +64,7 @@ function contact_icon($k) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#2563eb">
 <title><?php echo h($cTitle); ?> · <?php echo h($brand); ?></title>
+<link rel="icon" href="<?php echo h($brandFav); ?>" type="image/png">
 <script>(function(){try{var t=localStorage.getItem('shopTheme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
 <style>
 
@@ -221,7 +225,7 @@ footer a{color:var(--text2);}
   padding:12px 20px;border-radius:12px;font-size:14px;font-weight:700;color:#fff;
   box-shadow:0 12px 34px rgba(0,0,0,.26);animation:tin .25s ease-out;
   background:linear-gradient(135deg,#10b981,#059669);
-  white-space:pre;width:max-content;max-width:none;
+  white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;
 }
 @keyframes tin{from{opacity:0;transform:translateY(-10px);}to{opacity:1;transform:translateY(0);}}
 
@@ -238,6 +242,28 @@ footer a{color:var(--text2);}
   .row .vl{flex:1 0 100%;order:3;padding-left:38px;font-size:14.5px;}
   .dy-btn{min-width:100%;}
 }
+
+/* 首页页脚文案允许富文本，此处与首页保持同一套安全排版样式。 */
+.shop-rich{overflow-wrap:anywhere;}
+.shop-rich > :first-child{margin-top:0;}
+.shop-rich > :last-child{margin-bottom:0;}
+.shop-rich p{margin:0 0 .45em;color:inherit;font-size:inherit;line-height:inherit;max-width:none;text-align:inherit;}
+.shop-rich p:last-child{margin-bottom:0;}
+.shop-rich h1,.shop-rich h2,.shop-rich h3,.shop-rich h4,.shop-rich h5,.shop-rich h6{margin:.4em 0;font-size:1.08em;font-weight:700;line-height:1.45;letter-spacing:normal;color:inherit;text-align:inherit;}
+.shop-rich ul,.shop-rich ol{margin:.4em 0;padding-left:1.35em;text-align:left;}
+.shop-rich ul{list-style:disc;}
+.shop-rich ol{list-style:decimal;}
+.shop-rich li{margin:.15em 0;}
+.shop-rich blockquote{margin:.45em 0;padding:.15em 0 .15em .75em;border-left:3px solid var(--line,var(--border,#e5e9f2));}
+.shop-rich a{color:var(--brand,var(--primary,#2563eb));text-decoration:underline;}
+.shop-rich hr{margin:.8em 0;border:0;border-top:1px solid var(--line,var(--border,#e5e9f2));}
+.shop-rich code{padding:.1em .3em;border-radius:4px;background:rgba(127,127,127,.1);font-family:Consolas,Monaco,monospace;font-size:.92em;}
+.shop-rich pre{margin:.5em 0;padding:.65em .8em;overflow:auto;border-radius:8px;background:rgba(127,127,127,.08);font-family:Consolas,Monaco,monospace;font-size:.92em;line-height:1.6;white-space:pre-wrap;text-align:left;}
+.shop-rich pre code{padding:0;background:transparent;font-size:inherit;}
+.shop-rich table{width:100%;margin:.5em 0;border-collapse:collapse;table-layout:auto;font-size:.96em;}
+.shop-rich th,.shop-rich td{padding:.35em .5em;border:1px solid var(--line,var(--border,#e5e9f2));text-align:left;vertical-align:top;}
+.shop-rich th{font-weight:700;background:rgba(127,127,127,.06);}
+.shop-rich img{max-width:100%;height:auto;border-radius:8px;vertical-align:middle;}
 </style>
 </head>
 <body>
@@ -286,7 +312,7 @@ footer a{color:var(--text2);}
           <span class="ic"><?php echo contact_icon($it[0]); ?></span>
           <span class="lb"><?php echo h($it[1]); ?></span>
           <span class="vl" id="v-<?php echo h($it[0]); ?>"><?php echo h($it[2]); ?></span>
-          <button type="button" class="cp" onclick="copyVal('<?php echo h($it[2]); ?>', this)">复制</button>
+          <button type="button" class="cp" onclick="copyVal(this)">复制</button>
         </div>
       <?php endforeach; ?>
     </div>
@@ -356,9 +382,18 @@ footer a{color:var(--text2);}
 
 <footer>
   <?php echo h($cTitle); ?> · <?php echo h($brand); ?><br>
-  <?php if ($ftNote !== ''): ?><?php echo nl2br(h($ftNote)); ?><br><?php endif; ?>
-  <a href="./index.php">在线下单</a> ·
-  <a href="./query.php">订单查询</a>
+  <?php if ($ftNote !== ''): ?><div class="shop-rich"><?php echo $ftFromPage ? shop_rich_sanitize($ftNote) : nl2br(h($ftNote)); ?></div><?php endif; ?>
+  <?php
+    $contactFooterNav = [
+        '<a href="./index.php">返回商城</a>',
+        '<a href="./query.php">订单查询</a>',
+        '<a href="./contact.php">联系我们</a>',
+    ];
+    foreach ($contactLegalLinks as $lk) $contactFooterNav[] = '<a href="' . h($lk['href']) . '">' . h($lk['title']) . '</a>';
+  ?>
+  <div style="margin-top:5px;display:flex;flex-wrap:nowrap;justify-content:center;align-items:center;gap:0 8px;white-space:nowrap;overflow-x:auto;line-height:2;">
+    <?php echo implode('<span>·</span>', $contactFooterNav); ?>
+  </div>
 </footer>
 
 <div class="qr-zoom" id="qrZoom" onclick="if(event.target===this)closeZoom()">
@@ -393,7 +428,10 @@ function toast(msg){
   w.appendChild(d);
   setTimeout(function(){ d.remove(); }, 1600);
 }
-function copyVal(text, btn){
+function copyVal(btn){
+  var row = btn ? btn.closest('.row') : null;
+  var node = row ? row.querySelector('.vl') : null;
+  var text = node ? (node.textContent || '') : '';
   var done = function(){
     if (btn){ btn.textContent = '✓ 已复制'; btn.classList.add('done');
       setTimeout(function(){ btn.textContent = '复制'; btn.classList.remove('done'); }, 1500); }

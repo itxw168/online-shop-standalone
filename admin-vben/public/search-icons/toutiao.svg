@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <defs>
+    <linearGradient id="ttg" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF5A5F"/>
+      <stop offset="1" stop-color="#E63946"/>
+    </linearGradient>
+  </defs>
+  <rect x="1.2" y="1.2" width="21.6" height="21.6" rx="5.5" fill="url(#ttg)"/>
+  <text x="12" y="10.4" text-anchor="middle" font-family="'Microsoft YaHei','PingFang SC',Arial,sans-serif" font-size="6.2" font-weight="700" fill="#FFFFFF">今日</text>
+  <text x="12" y="17.4" text-anchor="middle" font-family="'Microsoft YaHei','PingFang SC',Arial,sans-serif" font-size="6.2" font-weight="700" fill="#FFFFFF">头条</text>
+</svg>

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <defs>
+    <linearGradient id="g360" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#22C55E"/>
+      <stop offset="1" stop-color="#0D9488"/>
+    </linearGradient>
+  </defs>
+  <circle cx="12" cy="12" r="11.2" fill="url(#g360)"/>
+  <text x="12" y="15.7" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.4" font-weight="800" letter-spacing="-0.4" fill="#FFFFFF">360</text>
+</svg>

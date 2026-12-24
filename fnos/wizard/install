@@ -1,0 +1,90 @@
+[
+  {
+    "stepTitle": "使用说明、数据与免责声明",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "<div style='line-height:1.8;text-align:left'><b>欢迎安装在线商城独立服务站</b><br>本程序是一套开源的商城系统，包含商品展示、下单、订单管理、收款配置、消息推送与备份迁移等功能。<br><br><b>合法使用：</b>仅限用于合法合规的商品和服务交易，不得用于违法违规、欺诈、侵犯他人权利、洗钱、赌博或其他违反所在地法律法规的商业行为。订单、收款、商品交付、售后及税务等责任由使用者自行承担。<br><br><b>本地数据：</b>所有数据保存在你部署的服务器/NAS 本地，作者不提供云端托管、不主动收集或上传订单数据。商城配置等敏感内容在本地加密存储；订单数据库、上传图片、完整备份文件仍属本地敏感数据，请你自行控制权限并做好备份。<br><br><b>开源与第三方服务：</b>程序代码开源，可自行审计和修改。启用微信 ClawBot、Webhook、SMTP、ntfy、Gotify 等消息推送时，相关通知内容会发送到你配置的第三方服务；请阅读并遵守其服务规则和隐私政策。<br><br><b>微信 ClawBot：</b>这是第三方能力，依赖独立桥接服务及微信 iLink 协议，需要微信扫码绑定，并建议使用域名且允许商城服务公网访问。仅内网时可能出现二维码无法加载、无法确认绑定或消息无法推送。账号登录态与 Token 保存在桥接服务数据目录，请妥善保管；扫码绑定后通常还需在微信给 ClawBot 发送一条消息建立会话上下文。该能力可能受微信规则调整影响，不保证长期可用。<br><br><b>免责声明：</b>程序按现状提供，不保证绝对无故障或适合特定用途。作者不对因配置不当、第三方服务、网络中断、微信规则变化、数据丢失、经营损失或违法违规使用承担责任。重要数据请保留可用的回滚备份。</div>"
+      },
+      {
+        "type": "radio",
+        "field": "wizard_agree_terms",
+        "label": "请阅读以上说明并作出选择",
+        "initValue": "",
+        "options": [
+          { "label": "我已阅读并同意上述使用说明、数据说明与免责声明", "value": "agree" },
+          { "label": "我不同意（安装将无法继续）", "value": "disagree" }
+        ],
+        "rules": [
+          { "required": true, "message": "请先阅读并选择是否同意使用说明与免责声明" }
+        ]
+      }
+    ]
+  },
+  {
+    "stepTitle": "管理员账号与公网监听选项",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "<b>IPv4 始终开启，不会因开启 IPv6 而被关闭。</b><br><br>默认“关闭公网 IPv6”：IPv4 正常对外访问，IPv6 仅绑定本机回环地址，公网 IPv6 无法访问商城。<br><br>如需 IPv6，请选择“开启 IPv6 双栈监听”：同一端口同时监听 IPv4 和 IPv6，适合 IPv4/IPv6 双公网环境。<br><br><b>安全提示：</b>开启后 1688/TCP 可能直接暴露公网 IPv6，请先配置 HTTPS 反向代理、防火墙、来源限制和强管理员密码，风险自担。<br><br>可在安装完成后通过应用设置（wizard/config）修改；修改后保存并重启应用生效。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_admin_user",
+        "label": "后台管理员登录账号（2-32 位英文字母、数字、下划线或短横线）",
+        "initValue": "admin",
+        "rules": [
+          { "required": true, "message": "请设置后台管理员登录账号（2-32 位）" },
+          { "min": 2, "max": 32, "message": "管理员账号长度需为 2-32 位" },
+          { "pattern": "^[A-Za-z0-9_-]{2,32}$", "message": "管理员账号只能使用英文字母、数字、下划线或短横线" }
+        ]
+      },
+      {
+        "type": "password",
+        "field": "wizard_admin_password",
+        "label": "设置上述后台管理员账号的初始密码",
+        "initValue": "",
+        "rules": [
+          { "required": true, "message": "请设置后台管理员初始密码（至少 6 位）" },
+          { "min": 6, "message": "管理员密码至少 6 位" },
+          { "pattern": "^[\\x21-\\x7E]{6,128}$", "message": "只能使用英文大小写字母、数字和常见英文符号，不能包含中文或空格" }
+        ]
+      },
+      {
+        "type": "radio",
+        "field": "wizard_ipv6_bind",
+        "label": "IPv6 监听方式（IPv4 始终保持开启）",
+        "initValue": "::1",
+        "options": [
+          { "label": "关闭公网 IPv6（仅 IPv4 对外访问，推荐）", "value": "::1" },
+          { "label": "开启 IPv6 双栈监听（IPv4 + IPv6 同时可访问，1688/TCP 可能暴露公网 IPv6）", "value": "::" }
+        ],
+        "rules": [
+          { "required": true, "message": "请选择是否开启 IPv6 双栈监听（IPv4 始终开启）" }
+        ]
+      },
+      {
+        "type": "radio",
+        "field": "wizard_trust_proxy",
+        "label": "客户端 IP 识别方式（直连保持关闭）",
+        "initValue": "0",
+        "options": [
+          { "label": "直连访问（默认，不信任 X-Forwarded-For）", "value": "0" },
+          { "label": "位于可信反向代理后（仅当 1688 只允许该代理访问；用于 HTTPS 反向代理）", "value": "1" }
+        ],
+        "rules": [
+          { "required": true, "message": "请选择客户端 IP 识别方式" }
+        ]
+      }
+    ]
+  },
+  {
+    "stepTitle": "确认安装",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "<div style='line-height:1.8;text-align:left'>点击开始安装后将创建商城数据目录并启动在线商城与内置 ClawBot 桥接服务。<br><br>后台登录账号为你刚才设置的管理员账号，密码使用你刚才设置的初始密码；请妥善保管并在首次登录后修改。<br><br>安装过程中不会删除已有数据；升级安装会保留 <code>data/</code>、<code>secret/</code>、<code>uploads/</code> 和 ClawBot 登录态。安装完成后可在后台「备份迁移」中导出完整备份。</div>"
+      }
+    ]
+  }
+]

@@ -11,17 +11,44 @@ services:
     container_name: online-shop
     restart: unless-stopped
     ports:
-      - "${SHOP_PORT:-8080}:80"
+      # IPv4 始终监听；SHOP_IPV4_BIND 只填写 IPv4 地址（旧版 SHOP_BIND_IP 不再用于绑定）。
+      - target: 80
+        published: "${SHOP_PORT:-1688}"
+        protocol: tcp
+        host_ip: "${SHOP_IPV4_BIND:-0.0.0.0}"
+      # IPv6 单独控制：默认 ::1 仅绑本机回环（关闭公网 IPv6）；设为 :: 开启 IPv4+IPv6 双栈。
+      - target: 80
+        published: "${SHOP_PORT:-1688}"
+        protocol: tcp
+        host_ip: "${SHOP_IPV6_BIND:-::1}"
     environment:
       TZ: Asia/Shanghai
       SHOP_ADMIN_USER: ${SHOP_ADMIN_USER:-admin}
-      SHOP_ADMIN_PASSWORD: ${SHOP_ADMIN_PASSWORD:-admin123}
+      SHOP_ADMIN_PASSWORD: ${SHOP_ADMIN_PASSWORD:-}
+      SHOP_TRUST_PROXY: ${SHOP_TRUST_PROXY:-0}
+      SHOP_ALLOW_INSECURE_TLS: ${SHOP_ALLOW_INSECURE_TLS:-0}
     volumes:
       - ./data:/var/www/html/data
       - ./secret:/var/www/html/secret
+      - ./uploads:/var/www/html/uploads
+    depends_on:
+      - clawbot
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1/"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 20s
+
+  clawbot:
+    build:
+      context: ./clawbot
+      dockerfile: Dockerfile
+    image: ${CLAWBOT_IMAGE:-online-shop-clawbot:local}
+    container_name: online-shop-clawbot
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      WEIXIN_CLAWBOT_BRIDGE_STATE_DIR: /data
+    volumes:
+      - ./clawbot-data:/data

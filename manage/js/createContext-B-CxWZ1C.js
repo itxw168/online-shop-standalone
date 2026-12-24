@@ -1,0 +1,1 @@
+import{_t as e}from"./useConfigInject-D4dGKwpr.js";import{D as t,H as n,_t as r,at as i}from"./runtime-core.esm-bundler-Cpv4w2TA.js";function a(a){let o=Symbol(`contextKey`);return{useProvide:(t,a)=>{let s=r({});return n(o,s),i(()=>{e(s,t,a||{})}),s},useInject:()=>t(o,a)||{}}}export{a as t};

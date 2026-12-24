@@ -1,0 +1,1 @@
+import{it as e,yt as t}from"./runtime-core.esm-bundler-Cpv4w2TA.js";function n(n,r,i){let a=t(n());return e(r,(e,t)=>{i?i(e,t)&&(a.value=n()):a.value=n()}),a}export{n as t};

@@ -963,10 +963,10 @@ $tabUrl = function ($st) use ($qFilter) {
     '</div>';
 
     h += '<div style="margin-top:18px;display:flex;gap:9px;flex-wrap:wrap;">' +
-      '<button type="button" class="btn btn-secondary btn-sm" onclick="shopCopy(\'' + shopEsc(o.pay_code) + '\')">复制备注码</button>' +
-      '<button type="button" class="btn btn-secondary btn-sm" onclick="shopCopy(\'' + shopEsc(o.order_no) + '\')">复制订单号</button>' +
-      (o.wechat ? '<button type="button" class="btn btn-secondary btn-sm" onclick="shopCopy(\'' + shopEsc(o.wechat) + '\')">复制微信</button>' : '') +
-      (o.phone  ? '<button type="button" class="btn btn-secondary btn-sm" onclick="shopCopy(\'' + shopEsc(o.phone)  + '\')">复制电话</button>' : '') +
+      '<button type="button" class="btn btn-secondary btn-sm" data-copy="' + shopEsc(o.pay_code) + '" data-copy-label="复制备注码" onclick="shopCopyEl(this)">复制备注码</button>' +
+      '<button type="button" class="btn btn-secondary btn-sm" data-copy="' + shopEsc(o.order_no) + '" data-copy-label="复制订单号" onclick="shopCopyEl(this)">复制订单号</button>' +
+      (o.wechat ? '<button type="button" class="btn btn-secondary btn-sm" data-copy="' + shopEsc(o.wechat) + '" data-copy-label="复制微信" onclick="shopCopyEl(this)">复制微信</button>' : '') +
+      (o.phone  ? '<button type="button" class="btn btn-secondary btn-sm" data-copy="' + shopEsc(o.phone)  + '" data-copy-label="复制电话" onclick="shopCopyEl(this)">复制电话</button>' : '') +
       '<button type="button" class="btn btn-secondary btn-sm" onclick="shopCopyOrderAll(\'' + shopEsc(o.order_no) + '\')">复制全部订单信息</button>' +
     '</div>';
 
@@ -989,6 +989,7 @@ $tabUrl = function ($st) use ($qFilter) {
   var SHOP_IPGEO = {};
   var SHOP_IPGEO_TEXT = {};
   var SHOP_IPGEO_DIAG = '?sub=orders&shop_ajax=ipgeo_diag';
+  var SHOP_IPGEO_ENABLED = <?php echo !empty(shop_config(true)['privacy']['enable_ip_geo']) ? 'true' : 'false'; ?>;
 
   function shopIpGeoShow(el, txt, title){
     if (!el) return;
@@ -1030,6 +1031,7 @@ $tabUrl = function ($st) use ($qFilter) {
   }, hold || 9000);
 }
 function shopIpGeo(ip){
+    if (!SHOP_IPGEO_ENABLED) return;
     var el = document.getElementById('shop-ipgeo');
     if (!el) return;
     ip = String(ip || '');
@@ -1180,6 +1182,10 @@ function shopIpGeo(ip){
     } else {
       shopCopyFallback(t); done();
     }
+  }
+  function shopCopyEl(btn){
+    if (!btn) return;
+    shopCopy(btn.getAttribute('data-copy') || '', btn.getAttribute('data-copy-label') || '');
   }
   function shopCopyFallback(t){
     var ta = document.createElement('textarea');

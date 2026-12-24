@@ -3,7 +3,10 @@
 CONTAINER_NAME="online-shop"
 
 is_running() {
-    docker inspect "$CONTAINER_NAME" 2>/dev/null | grep -q '"Status": "running"'
+    for name in "$CONTAINER_NAME" online-shop-clawbot; do
+        docker inspect "$name" 2>/dev/null | grep -q '"Status": "running"' || return 1
+    done
+    return 0
 }
 
 case "$1" in

@@ -91,13 +91,25 @@ function saveEncryptedData($filePath, $data) {
         return false;
     }
 
-    $result = file_put_contents($filePath, $encrypted, LOCK_EX);
-
-    if ($result !== false) {
-        chmod($filePath, 0600);
+    // 先写同目录临时文件并校验字节数，再 rename 覆盖。这样读侧不会看到
+    // 被截断的密文；rename 在同一文件系统内为原子替换（Linux/Docker 部署）。
+    $dir = dirname($filePath);
+    $tmp = @tempnam($dir, '.' . basename($filePath) . '.');
+    if ($tmp === false) {
+        return false;
     }
-
-    return $result !== false;
+    $written = @file_put_contents($tmp, $encrypted, LOCK_EX);
+    if ($written === false || $written !== strlen($encrypted)) {
+        @unlink($tmp);
+        return false;
+    }
+    @chmod($tmp, 0600);
+    if (!@rename($tmp, $filePath)) {
+        @unlink($tmp);
+        return false;
+    }
+    $result = true;
+    return $result;
 }
 
 function loadEncryptedData($filePath, $default = []) {

@@ -1,0 +1,1 @@
+import{lt as e}from"./store-SLC6s8li.js";import{t}from"./asyncToGenerator-BVcl5FgL.js";function n(e){return r.apply(this,arguments)}function r(){return r=t(function*(t,n=`刷新成功`){try{if((yield t())===!1)return;e.success(n)}catch(t){e.error(`刷新失败`)}}),r.apply(this,arguments)}export{n as t};

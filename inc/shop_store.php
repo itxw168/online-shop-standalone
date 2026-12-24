@@ -5,10 +5,40 @@ if (!defined('IN_CRYPT')) define('IN_CRYPT', true);
 if (!function_exists('loadEncryptedData')) {
     require_once __DIR__ . '/crypt.php';
 }
+require_once __DIR__ . '/richtext.php';
+require_once __DIR__ . '/password_policy.php';
+require_once __DIR__ . '/legal_docs.php';
 
 if (!defined('SHOP_DATA_DIR'))    define('SHOP_DATA_DIR', dirname(__DIR__) . '/data');
 if (!defined('SHOP_CONFIG_FILE')) define('SHOP_CONFIG_FILE', SHOP_DATA_DIR . '/shop.json');
 if (!defined('SHOP_DB_FILE'))     define('SHOP_DB_FILE', SHOP_DATA_DIR . '/shop.db');
+if (!defined('SHOP_VERSION'))     define('SHOP_VERSION', '1.3.4');
+
+/**
+ * 统一解析客户端 IP。默认只信任 TCP 对端，避免伪造 X-Forwarded-For 绕过限流。
+ * 仅当部署者在可信反向代理后明确设置 SHOP_TRUST_PROXY=1 时才读取转发头；
+ * 对多级追加式 XFF 取最后一个有效地址（代理追加的真实对端），不信任客户端自带的第一段。
+ */
+function shop_client_ip() {
+    $remote = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    if ((string)getenv('SHOP_TRUST_PROXY') !== '1') return $remote;
+    $xff = explode(',', (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''));
+    for ($i = count($xff) - 1; $i >= 0; $i--) {
+        $candidate = trim($xff[$i]);
+        if (filter_var($candidate, FILTER_VALIDATE_IP)) return $candidate;
+    }
+    $real = trim((string)($_SERVER['HTTP_X_REAL_IP'] ?? ''));
+    return filter_var($real, FILTER_VALIDATE_IP) ? $real : $remote;
+}
+
+/** 管理员登录失败计数必须跨检查/自增/写回串行，避免并发请求同时通过阈值检查。 */
+function shop_login_throttle_lock() {
+    static $fp = null;
+    if ($fp) return true;
+    $fp = @fopen(SHOP_DATA_DIR . '/.login_throttle.lock', 'c');
+    if (!$fp) return false;
+    return flock($fp, LOCK_EX);
+}
 
 function shop_status_map() {
     return [
@@ -80,7 +110,7 @@ function shop_default_config() {
             'qr_tip'             => '微信 / 支付宝 扫码支付',
             'payee_name'         => '',
             'code_mode'          => 'short',
-            'code_length'        => 2,
+            'code_length'        => 3,
             'allow_regenerate'   => 1,
 
             'unpaid_expire_minutes' => 30,
@@ -96,13 +126,23 @@ function shop_default_config() {
             'require_book_time' => 1,
             'enable_remark'     => 1,
             'enable_booking'    => 1,
-            'notice'            => '收集您的称呼、微信与电话，仅用于安排技术员联系您并提供服务；填写电话与微信是为了方便您在网站「订单查询」中自助查询订单信息与进度。',
+            'notice'            => '为完成下单、联系服务、付款核对、售后和防刷安全，我们会收集您的称呼、手机号/微信号、备注、下单 IP 与浏览器 User-Agent，并保存订单记录。详情见 <a href="./privacy.php">《隐私政策》</a> 和 <a href="./terms.php">《用户协议》</a>。',
         ],
         'query' => [
             'enable'          => 1,
             'need_phone_tail' => 1,
             'page_title'      => '订单查询',
-            'page_tip'        => '填写下单时留的手机号或微信号，即可查看您的全部订单（最新在前）；也可以再填订单号只查某一单。',
+            'page_tip'        => '请同时填写订单号和下单时留的手机号或微信号。订单号会自动从本机最近下单记录填入，也可手动填写。',
+        ],
+        'privacy' => [
+            'enable_ip_geo' => 0,
+        ],
+        'legal' => shop_legal_defaults(),
+        'branding' => [
+            'logo_url' => '/manage/logo.png',
+            'favicon_url' => '/manage/favicon.ico',
+            'logo_dark_url' => '/manage/logo.png',
+            'updated_at' => '',
         ],
         'push' => [
             'enable'    => 1,
@@ -129,6 +169,15 @@ function shop_default_config() {
                     'url' => '', 'method' => 'POST', 'content_type' => 'application/json', 'headers' => '',
                     'body_template' => '{"msgtype":"text","text":{"content":"{text}"}}',
                 ],
+            ],
+            'clawbot' => [
+                'enable' => 0,
+                'bridge_url' => 'http://clawbot:3200',
+                'to' => '',
+                'token' => '',
+                'title' => '新订单通知',
+                'include_title' => 0,
+                'template' => "🛒 {event_label}\n订单号：{order_no}\n备注码：{pay_code}\n商品：{items}\n金额：￥{amount}\n称呼：{name}\n微信：{wechat}\n电话：{phone}\n类型：{mode}\n预约：{book_time}\n备注：{remark}\n状态：{status}\n时间：{created_at}",
             ],
         ],
 
@@ -173,7 +222,7 @@ function shop_config($reload = false) {
     foreach ($def as $k => $v) {
         if (!array_key_exists($k, $raw)) $raw[$k] = $v;
     }
-    foreach (['pay', 'form', 'query', 'push'] as $g) {
+    foreach (['pay', 'form', 'query', 'branding', 'push', 'privacy', 'legal'] as $g) {
         if (!isset($raw[$g]) || !is_array($raw[$g])) {
             $raw[$g] = $def[$g];
         } else {
@@ -193,17 +242,49 @@ function shop_config($reload = false) {
     if (($raw['query']['page_tip'] ?? null) === $legacyQueryTip) {
         $raw['query']['page_tip'] = $def['query']['page_tip'];
     }
+    $legacyQueryTips = [
+        '填写下单时留的手机号或微信号，即可查看您的全部订单（最新在前）；也可以再填订单号只查某一单。',
+        '输入演示下单时填写的手机号或微信号即可查询；演示数据建议使用 123456。',
+    ];
+    if (in_array((string)($raw['query']['page_tip'] ?? ''), $legacyQueryTips, true)) {
+        $raw['query']['page_tip'] = $def['query']['page_tip'];
+    }
 
     $legacyNotice = '收集您的称呼、微信与电话，仅用于安排技术员联系您并提供服务；填写电话与微信是为了方便您在网站「订单查询」中自助查询订单信息与进度。我们不会将您的信息用于其他用途。';
     if (($raw['form']['notice'] ?? null) === $legacyNotice) {
         $raw['form']['notice'] = $def['form']['notice'];
     }
 
-    $cfg = $raw;
+    // 富文本/纯文本字段统一在读取时再清洗一次，兼容历史已保存的带标签内容。
+    $cfg = shop_content_normalize_config($raw);
     return $cfg;
 }
 
-function shop_config_save(array $cfg) {
+/**
+ * 配置读-改-写与库存扣减共用同一把进程锁，避免多个请求各自读到旧快照后
+ * 用旧整份配置覆盖新配置（典型：管理员保存商品与客户下单并发）。
+ * 原子 rename 解决“读到半截文件”，这把锁解决“最后写入覆盖前者”。
+ */
+function shop_config_lock() {
+    static $handle = null;
+    static $held = false;
+    if ($held) return true;
+    $path = SHOP_DATA_DIR . '/.shop_config.lock';
+    $h = @fopen($path, 'c');
+    if (!$h) return false;
+    if (!flock($h, LOCK_EX)) {
+        fclose($h);
+        return false;
+    }
+    $handle = $h;
+    $held = true;
+    return true;
+}
+
+function shop_config_save(array &$cfg) {
+    shop_config_lock();
+    // 所有保存入口（新版后台、旧版后台、恢复备份等）都在此处统一规范化。
+    $cfg = shop_content_normalize_config($cfg);
     $ok = saveEncryptedData(SHOP_CONFIG_FILE, $cfg);
     shop_config(true);
     return $ok;
@@ -411,18 +492,18 @@ function shop_pay_code_new(PDO $db, $len = 2) {
     $len = max(2, min(6, (int)$len));
     $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
     $max = strlen($alphabet) - 1;
-    $since = date('Y-m-d H:i:s', time() - 86400);
     $code = '';
     for ($i = 0; $i < 300; $i++) {
         $code = '';
         for ($j = 0; $j < $len; $j++) {
             $code .= $alphabet[random_int(0, $max)];
         }
-        $st = $db->prepare('SELECT COUNT(*) FROM orders WHERE pay_code = ? AND created_at >= ?');
-        $st->execute([$code, $since]);
+        // 在全部已保存订单中查重：已失效订单仍可能被客户复活为待核查，不能用重复码。
+        $st = $db->prepare('SELECT COUNT(*) FROM orders WHERE pay_code = ?');
+        $st->execute([$code]);
         if ((int)$st->fetchColumn() === 0) return $code;
     }
-    return $code . random_int(0, 9);
+    return $code . strtoupper(bin2hex(random_bytes(1)));
 }
 
 function shop_items_text(array $items) {
@@ -450,7 +531,10 @@ function shop_order_create(array $in) {
     $db = shop_db();
     if (!$db) return shop_db_unavailable_hint();
 
-    $cfg = shop_config();
+    shop_config_lock();
+    $cfg = shop_config(true);
+    $mode = (($in['mode'] ?? 'now') === 'booking') ? 'booking' : 'now';
+    $bookingEnabled = !empty($cfg['form']['enable_booking']);
 
     $items  = [];
     $amountCents = 0;
@@ -462,6 +546,10 @@ function shop_order_create(array $in) {
         if (!$found) return '商品不存在或已下架';
         $p = $found['product'];
         if (($p['status'] ?? 'on') !== 'on') return '商品已下架：' . ($p['name'] ?? $pid);
+        if ($mode === 'now' && empty($p['allow_now'])) return '该商品不支持立即下单：' . ($p['name'] ?? $pid);
+        if ($mode === 'booking' && (empty($p['allow_booking']) || !$bookingEnabled)) {
+            return '该商品暂不支持提前预约：' . ($p['name'] ?? $pid);
+        }
 
         $stock = (int)($p['stock'] ?? -1);
         if ($stock >= 0) {
@@ -489,18 +577,44 @@ function shop_order_create(array $in) {
 
     $bookDate = '';
     $bookSlot = '';
-    if (($in['mode'] ?? 'now') === 'booking') {
+    if ($mode === 'booking') {
         $bookDate = trim((string)($in['book_date'] ?? ''));
         $bookSlot = trim((string)($in['book_slot'] ?? ''));
-        if ($bookDate === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $bookDate)) return '请选择预约日期';
-        if ($bookSlot === '') return '请选择预约时段';
+        $needBookTime = !empty($cfg['form']['require_book_time']);
+        if ($needBookTime && ($bookDate === '' || $bookSlot === '')) return '请选择预约日期和时段';
+        if ($bookDate !== '') {
+            if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $bookDate, $m) || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
+                return '预约日期格式不正确';
+            }
+            if ($bookDate < date('Y-m-d')) return '预约日期不能早于今天';
+        }
+        $allowedSlots = ['上午（9:00-12:00）', '下午（13:00-18:00）', '晚上（19:00-23:00）', '随时都可以', '再约时间（下单后协商）'];
+        if ($bookSlot !== '' && !in_array($bookSlot, $allowedSlots, true)) return '预约时段不正确';
+        if ($bookDate === date('Y-m-d')) {
+            $ends = [
+                '上午（9:00-12:00）' => 12,
+                '下午（13:00-18:00）' => 18,
+                '晚上（19:00-23:00）' => 23,
+            ];
+            if (isset($ends[$bookSlot]) && (int)date('G') >= $ends[$bookSlot]) {
+                return '所选预约时段今天已经结束，请选择其他时段或日期';
+            }
+        }
     }
-    $mode = (($in['mode'] ?? 'now') === 'booking') ? 'booking' : 'now';
 
     $wechat  = mb_substr(trim((string)($in['wechat'] ?? '')), 0, 64);
-    $payCode = ($cfg['pay']['code_mode'] === 'wechat')
-        ? ($wechat !== '' ? $wechat : 'WX')
-        : shop_pay_code_new($db, $cfg['pay']['code_length'] ?? 2);
+    if ($wechat === '' && preg_replace('/\D+/', '', (string)($in['phone'] ?? '')) === '') {
+        return '请至少填写手机号或微信号，用于核对订单和后续查询';
+    }
+    $codeMode = (string)($cfg['pay']['code_mode'] ?? 'short');
+    if ($codeMode === 'none') {
+        $payCode = '';
+    } elseif ($codeMode === 'wechat') {
+        if ($wechat === '') return '当前付款备注码使用微信，请填写微信号或联系管理员改用其他备注方式';
+        $payCode = $wechat !== '' ? $wechat : 'WX';
+    } else {
+        $payCode = shop_pay_code_new($db, $cfg['pay']['code_length'] ?? 2);
+    }
 
     $now = date('Y-m-d H:i:s');
 
@@ -575,10 +689,7 @@ function shop_order_check_owner(array $order, $secret) {
 
     $phone = preg_replace('/\D+/', '', (string)($order['phone'] ?? ''));
     $s     = preg_replace('/\D+/', '', $secret);
-    if ($phone !== '' && $s !== '') {
-        if ($s === $phone) return true;
-        if (strlen($s) >= 4 && substr($phone, -4) === substr($s, -4)) return true;
-    }
+    if ($phone !== '' && $s !== '' && $s === $phone) return true;
     return false;
 }
 
@@ -708,57 +819,6 @@ function shop_order_new_since($sinceId, $limit = 20) {
     }
     return ['latest' => $latest, 'orders' => $out];
 }
-function shop_order_search_by_contact($contact, $limit = 30) {
-    $db = shop_db();
-    if (!$db) return [];
-
-    $contact = trim((string)$contact);
-    if ($contact === '') return [];
-
-    $digits = preg_replace('/\D+/', '', $contact);
-    $limit  = max(1, min(100, (int)$limit));
-
-    $coarse = [];
-    $args   = [];
-    if (strlen($digits) >= 6) {
-        $coarse[] = "REPLACE(REPLACE(REPLACE(REPLACE(phone,'-',''),' ',''),'+',''),'　','') LIKE ?";
-        $args[]   = '%' . $digits . '%';
-    }
-    $coarse[] = 'wechat LIKE ?';
-    $args[]   = '%' . $contact . '%';
-
-    try {
-        $st = $db->prepare(
-            'SELECT * FROM orders WHERE (' . implode(' OR ', $coarse) . ')'
-            . " ORDER BY CASE WHEN status IN ('pending_payment','payment_failed') THEN 0 ELSE 1 END, id DESC LIMIT " . ($limit * 5)
-        );
-        $st->execute($args);
-        $rows = $st->fetchAll();
-    } catch (Throwable $e) {
-        error_log('[shop] contact search failed: ' . $e->getMessage());
-        return [];
-    }
-
-    $contactLower = mb_strtolower($contact);
-    $out = [];
-    foreach ($rows as $row) {
-        $o = shop_order_decode($row);
-        $hit = false;
-        if (strlen($digits) >= 6) {
-            $p = preg_replace('/\D+/', '', (string)$o['phone']);
-            if ($p !== '' && $p === $digits) $hit = true;
-        }
-        if (!$hit && (string)$o['wechat'] !== '' && mb_strtolower(trim((string)$o['wechat'])) === $contactLower) {
-            $hit = true;
-        }
-        if ($hit) {
-            $out[] = $o;
-            if (count($out) >= $limit) break;
-        }
-    }
-    return $out;
-}
-
 function shop_order_count_recent_pending($ip, $windowSec = 86400) {
     $ip = trim((string)$ip);
     if ($ip === '') return 0;
@@ -987,14 +1047,19 @@ function shop_pending_by_ip($windowSec = 86400, $minCount = 1) {
 
 function shop_order_purge_expired($days = 7) {
     $days = (int)$days;
-    if ($days <= 0) return 0;
     $db = shop_db();
     if (!$db) return 0;
     try {
-        $st = $db->prepare("DELETE FROM orders WHERE status = 'expired' AND created_at < ?");
-        $st->execute([date('Y-m-d H:i:s', time() - $days * 86400)]);
+        if ($days > 0) {
+            $st = $db->prepare("DELETE FROM orders WHERE status = 'expired' AND created_at < ?");
+            $st->execute([date('Y-m-d H:i:s', time() - $days * 86400)]);
+        } else {
+            // days <= 0 约定为“全部已失效订单”，供后台“彻底清理已失效订单”使用。
+            $st = $db->prepare("DELETE FROM orders WHERE status = 'expired'");
+            $st->execute();
+        }
         $n = (int)$st->rowCount();
-        if ($n > 0) error_log('[shop] 彻底删除 ' . $n . ' 笔已失效订单（保留 ' . $days . ' 天）');
+        if ($n > 0) error_log('[shop] 彻底删除 ' . $n . ' 笔已失效订单（' . ($days > 0 ? '保留 ' . $days . ' 天' : '全部') . '）');
         return $n;
     } catch (Throwable $e) { return 0; }
 }
@@ -1050,18 +1115,29 @@ function shop_order_list($opts = []) {
 
     return ['total' => $total, 'rows' => $rows, 'page' => $page, 'pages' => $pages, 'per' => $per];
 }
-
 function shop_order_all($status = '', $q = '') {
     $db = shop_db();
     if (!$db) return [];
-    $res = shop_order_list(['status' => $status, 'q' => $q, 'page' => 1, 'per' => 200]);
-    $rows = $res['rows'];
-    if ($res['total'] > 200) {
-        $res = shop_order_list(['status' => $status, 'q' => $q, 'page' => 1, 'per' => 200]);
-
+    $rows = [];
+    $page = 1;
+    $maxRows = 5000;
+    while ($page <= 25 && count($rows) < $maxRows) {
+        $res = shop_order_list(['status' => $status, 'q' => $q, 'page' => $page, 'per' => 200]);
+        $batch = is_array($res['rows'] ?? null) ? $res['rows'] : [];
+        if (empty($batch)) break;
+        foreach ($batch as $r) $rows[] = $r;
+        $pages = (int)($res['pages'] ?? 0);
+        if ($page >= $pages) break;
+        $page++;
     }
-    return $rows;
+    return array_slice($rows, 0, $maxRows);
 }
+
+/**
+ * 状态流转
+ * @param array $extra 可含 admin_note / verified_by
+ */
+
 
 function shop_order_set_status($orderNo, $newStatus, array $extra = []) {
     $db = shop_db();
@@ -1197,6 +1273,15 @@ function shop_audit_actions() {
         'del_shop_category'  => '删除分类',
         'move_shop_product'  => '调整商品顺序',
         'export_csv'         => '导出订单 CSV',
+        'backup_export'      => '导出商城完整备份',
+        'backup_import'      => '导入商城完整备份',
+        'backup_import_legacy' => '导入旧版商城数据',
+        'login'              => '管理员登录',
+        'logout'             => '管理员退出',
+        'profile_update'     => '修改个人资料',
+        'password_change'    => '修改登录密码',
+        'shop_branding_upload' => '上传品牌图片',
+        'operation' => '后台操作',
         'shop_audit_clear'   => '清理审计日志',
         'rl_release'         => '解除限流记录',
         'rl_release_ip'      => '解除该 IP 限流',
@@ -1222,7 +1307,7 @@ function shop_audit_add($action, $target = '', $detail = '', $result = '') {
             date('Y-m-d H:i:s'),
             mb_substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 64),
             mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255),
-            mb_substr((string)($_SESSION['shop_admin'] ?? ''), 0, 64),
+            mb_substr((string)($_SESSION['shop_admin'] ?? $_SESSION['vben_user'] ?? $_SESSION['username'] ?? ''), 0, 64),
             mb_substr((string)$action, 0, 64),
             mb_substr((string)$target, 0, 128),
             mb_substr((string)$detail, 0, 500),
@@ -1287,6 +1372,46 @@ function shop_audit_counts() {
         return $out;
     } catch (Throwable $e) { return []; }
 }
+
+function shop_audit_report($user = '') {
+    $db = shop_db();
+    if (!$db) return [];
+    $user = trim((string)$user);
+    try {
+        $days = [];
+        $start = strtotime('-6 days 00:00:00');
+        for ($i = 0; $i < 7; $i++) {
+            $d = date('Y-m-d', $start + $i * 86400);
+            $days[$d] = ['date' => $d, 'label' => date('m-d', strtotime($d)), 'count' => 0];
+        }
+        $where = $user !== '' ? 'WHERE user = ? AND at >= ?' : 'WHERE at >= ?';
+        $args = $user !== '' ? [$user, date('Y-m-d 00:00:00', $start)] : [date('Y-m-d 00:00:00', $start)];
+        $st = $db->prepare("SELECT substr(at, 1, 10) d, COUNT(*) c FROM audit_log $where GROUP BY d");
+        $st->execute($args);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $d = (string)($r['d'] ?? '');
+            if (isset($days[$d])) $days[$d]['count'] = (int)$r['c'];
+        }
+        if ($user !== '') {
+            $st = $db->prepare('SELECT user, COUNT(*) c FROM audit_log WHERE user = ? GROUP BY user ORDER BY c DESC LIMIT 8');
+            $st->execute([$user]);
+        } else {
+            $st = $db->query('SELECT user, COUNT(*) c FROM audit_log GROUP BY user ORDER BY c DESC LIMIT 8');
+        }
+        $byUser = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $byUser[] = ['user' => (string)($r['user'] ?? ''), 'count' => (int)$r['c']];
+        }
+        $total = (int)($user !== '' ? (function () use ($db, $user) {
+            $st = $db->prepare('SELECT COUNT(*) FROM audit_log WHERE user = ?');
+            $st->execute([$user]);
+            return $st->fetchColumn();
+        })() : $db->query('SELECT COUNT(*) FROM audit_log')->fetchColumn());
+        return ['days' => array_values($days), 'by_user' => $byUser, 'total' => $total];
+    } catch (Throwable $e) { return []; }
+}
+
+/** 清理：删掉 N 天前的日志；$days <= 0 表示全部清空。返回删除条数 */
 
 function shop_audit_clear($days = 30) {
     $db = shop_db();

@@ -1,3 +1,11 @@
 #!/bin/bash
-# config_init:生命周期钩子，Docker Compose 由应用中心管理。
+# config_init: 校验 IPv6 监听模式；IPv4 始终开启。
+case "${wizard_ipv6_bind:-::1}" in
+    ::1|::) ;;
+    *) msg="配置已取消：IPv6 监听方式无效，请选择关闭公网 IPv6 或开启 IPv6 双栈监听。"; echo "$msg" >&2; if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then echo "$msg" >> "$TRIM_TEMP_LOGFILE"; fi; exit 1 ;;
+esac
+case "${wizard_trust_proxy:-0}" in
+    0|1) ;;
+    *) msg="配置已取消：客户端 IP 识别方式无效，请选择直连或可信反向代理。"; echo "$msg" >&2; if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then echo "$msg" >> "$TRIM_TEMP_LOGFILE"; fi; exit 1 ;;
+esac
 exit 0

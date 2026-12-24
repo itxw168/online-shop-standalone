@@ -1,0 +1,1 @@
+import{ft as e}from"./useConfigInject-D4dGKwpr.js";function t(t,n,r){return e({[`${t}-status-success`]:n===`success`,[`${t}-status-warning`]:n===`warning`,[`${t}-status-error`]:n===`error`,[`${t}-status-validating`]:n===`validating`,[`${t}-has-feedback`]:r})}var n=(e,t)=>t||e;export{t as n,n as t};

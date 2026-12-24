@@ -13,14 +13,11 @@ header('Pragma: no-cache');
 $cfg     = shop_config();
 $dbReady = shop_db_available();
 $queryOn = !empty($cfg['query']['enable']);
+$brandFav = trim((string)($cfg['branding']['favicon_url'] ?? ''));
+if ($brandFav === '') $brandFav = './assets/favicon.png';
 
 function shop_q_ip() {
-    if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-        $p = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']);
-        return trim($p[0]);
-    }
-    if (!empty($_SERVER['HTTP_X_REAL_IP'])) return trim($_SERVER['HTTP_X_REAL_IP']);
-    return $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    return shop_client_ip();
 }
 
 function shop_q_rl_dir() {
@@ -66,11 +63,11 @@ function shop_q_ratelimit($max = 10, $window = 600) {
     return $ok;
 }
 
-$orderNo  = isset($_GET['order_no']) ? trim((string)$_GET['order_no']) : '';
-$contact  = isset($_GET['contact'])  ? trim((string)$_GET['contact'])  : (isset($_GET['secret']) ? trim((string)$_GET['secret']) : '');
+// 查询凭证只通过 POST 提交，避免手机号/微信号和订单号进入 URL、历史记录和访问日志。
+$orderNo  = isset($_POST['order_no']) ? trim((string)$_POST['order_no']) : '';
+$contact  = isset($_POST['contact'])  ? trim((string)$_POST['contact'])  : '';
 $queried  = false;
 $result   = null;
-$orders   = [];
 $errMsg   = '';
 
 if ($orderNo !== '' || $contact !== '') {
@@ -78,26 +75,21 @@ if ($orderNo !== '' || $contact !== '') {
         $errMsg = '订单查询功能暂未开放，请联系管理员。';
     } elseif (!$dbReady) {
         $errMsg = shop_db_unavailable_hint();
+    } elseif ($orderNo === '') {
+        $errMsg = '请输入订单号。订单号可在下单成功页找到，也会自动保存在当前设备的查询记录中。';
     } elseif ($contact === '') {
         $errMsg = '请输入下单时填写的手机号或微信号。';
     } elseif (!shop_q_ratelimit(8, 600)) {
         $errMsg = '查询过于频繁，请 10 分钟后再试。';
     } else {
         $queried = true;
-        if ($orderNo !== '') {
-            $found = shop_order_get($orderNo);
-            if (!$found) {
-                $errMsg = '未查询到该订单，请核对订单号是否正确。订单号形如 ORD20260930194043BMXY。';
-            } elseif (!shop_order_check_owner($found, $contact)) {
-                $errMsg = '订单号与您填写的联系方式不匹配，请核对后重试。';
-            } else {
-                $result = $found;
-            }
+        $found = shop_order_get($orderNo);
+        if (!$found) {
+            $errMsg = '未查询到该订单，请核对订单号是否正确。订单号形如 ORD20260930194043BMXY。';
+        } elseif (!shop_order_check_owner($found, $contact)) {
+            $errMsg = '订单号与您填写的联系方式不匹配，请核对后重试。';
         } else {
-            $orders = shop_order_search_by_contact($contact, 30);
-            if (!$orders) {
-                $errMsg = '没有查到该联系方式下的订单。请确认填的是下单时留的手机号或微信号。';
-            }
+            $result = $found;
         }
     }
 }
@@ -107,7 +99,8 @@ $payCfg = $cfg['pay'];
 $qFootName  = $payCfg['payee_name'] !== '' ? (string)$payCfg['payee_name'] : '在线商城';
 $qLink2Text = (string)($cfg['footer_link2_text'] ?? '联系我们');
 $qLink2Url  = trim((string)($cfg['footer_link2_url'] ?? '')) !== '' ? (string)$cfg['footer_link2_url'] : './contact.php';
-$canPay = $result && in_array($result['status'], ['pending_payment', 'payment_failed'], true);
+$qLegalLinks = shop_legal_footer_items($cfg, 'front');
+$canPay = $result && in_array($result['status'], ['pending_payment', 'payment_failed', 'expired'], true);
 
 $payUrl = trim((string)$payCfg['contact_admin_url']);
 if ($payUrl !== '' && !preg_match('#^(https?:)?//#i', $payUrl) && strpos($payUrl, '/') !== 0) {
@@ -134,7 +127,7 @@ $sc = $statusColors[$result['status'] ?? ''] ?? ['#475569', '#f1f5f9'];
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
 <title><?php echo htmlspecialchars($cfg['query']['page_title']); ?> | 在线商城</title>
-<link rel="icon" href="https://vip.123pan.cn/1814921676/yk6baz03t0n000dcy3hrlqc16aw5wollDIYPAdrvDIQ0ApxwAwe1Aa==.png" type="image/png">
+<link rel="icon" href="<?php echo htmlspecialchars($brandFav, ENT_QUOTES, 'UTF-8'); ?>" type="image/png">
 <script>(function(){try{var t=localStorage.getItem('shopTheme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
 <style>
 :root{
@@ -175,13 +168,55 @@ a{color:inherit;text-decoration:none;}
 .lo-hint b{color:var(--brand);font-family:Consolas,Monaco,monospace;}
 .lo-fill{margin-left:8px;padding:3px 11px;border-radius:20px;border:1px solid var(--brand);background:none;color:var(--brand);font:inherit;font-size:12px;font-weight:600;cursor:pointer;}
 .lo-fill:hover{background:var(--brand);color:#fff;}
+.saved-note{margin-top:8px;font-size:12.5px;line-height:1.65;color:var(--muted);}
+.saved-orders{margin-top:7px;}
+/* 与首页预约、管理后台一致的自绘浮层下拉。 */
+.book-select{position:relative;width:100%;font-family:inherit;}
+.book-select__control{
+  box-sizing:border-box;display:inline-flex;width:100%;height:41px;padding:0 12px;
+  font-family:inherit;font-size:14px;line-height:1;color:var(--text);
+  background:var(--card);border:1px solid var(--line);border-radius:6px;outline:none;
+  align-items:center;justify-content:space-between;gap:8px;text-align:left;cursor:pointer;
+  transition:border-color .2s,box-shadow .2s;
+}
+.book-select__control:hover{border-color:var(--brand);}
+.book-select.is-open .book-select__control,
+.book-select__control:focus-visible{border-color:var(--brand);box-shadow:0 0 0 3px rgba(59,130,246,.16);}
+.book-select__value{
+  display:block;flex:1;min-width:0;height:100%;line-height:39px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.book-select__value.is-placeholder{color:var(--muted);}
+.book-select__arrow{
+  display:block;width:14px;height:14px;flex-shrink:0;color:var(--muted);
+  transition:transform .2s;
+}
+.book-select.is-open .book-select__arrow{transform:rotate(180deg);}
+.book-select__menu{
+  position:fixed;z-index:3000;box-sizing:border-box;width:max-content;
+  max-width:min(20rem,calc(100vw - 16px));padding:6px;overflow-y:auto;
+  background:var(--card);border:1px solid var(--line);border-radius:8px;
+  box-shadow:0 10px 25px rgba(15,23,42,.16);
+}
+.book-select__menu[hidden]{display:none;}
+.book-select__option{
+  box-sizing:border-box;display:flex;width:100%;height:32px;padding:0 10px;
+  font-family:inherit;font-size:13px;line-height:1;color:var(--text);white-space:nowrap;
+  cursor:pointer;background:transparent;border:0;border-radius:6px;
+  align-items:center;gap:8px;text-align:left;transition:background .15s;
+}
+.book-select__option:hover,.book-select__option:focus-visible{background:rgba(100,116,139,.12);outline:none;}
+.book-select__option.is-selected{font-weight:500;color:var(--brand);background:rgba(59,130,246,.12);}
+.book-select__option-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.book-select__check{display:none;flex-shrink:0;font-weight:700;}
+.book-select__option.is-selected .book-select__check{display:block;}
 .pm-label{font-size:12.5px;color:var(--muted);text-align:center;margin:0 0 8px;}
 .pay-methods{display:flex;gap:7px;justify-content:center;flex-wrap:wrap;margin:0 0 13px;}
 .pm-btn{
   font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;
   display:inline-flex;align-items:center;gap:4px;line-height:1.5;
   padding:6px 15px;border-radius:20px;transition:.15s;
-  border:1px solid var(--line);background:var(--shell);color:var(--ink2);
+  border:1px solid var(--line);background:var(--soft);color:var(--muted);
 }
 .pm-btn:hover{border-color:var(--brand);color:var(--brand);}
 .pm-btn.on{background:var(--brand);border-color:var(--brand);color:#fff;}
@@ -227,7 +262,7 @@ html[data-theme="dark"] .alert.err{background:#3b1215;border-color:#7f1d1d;color
   position:fixed;top:72px;right:16px;z-index:400;display:flex;flex-direction:column;gap:9px;
   align-items:flex-end;pointer-events:none;max-width:min(420px,calc(100vw - 32px));
 }
-.toast{padding:13px 22px;border-radius:12px;font-size:14.5px;font-weight:700;color:#fff;box-shadow:0 12px 34px rgba(0,0,0,.26);animation:tin .3s ease-out;max-width:100%;line-height:1.6;white-space:pre;width:max-content;max-width:none;}
+.toast{padding:13px 22px;border-radius:12px;font-size:14.5px;font-weight:700;color:#fff;box-shadow:0 12px 34px rgba(0,0,0,.26);animation:tin .3s ease-out;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;max-width:calc(100vw - 32px);}
 
 .cfm-mask{position:fixed;inset:0;background:rgba(15,23,42,.6);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);z-index:300;display:none;align-items:center;justify-content:center;padding:18px;}
 .cfm-mask.show{display:flex;}
@@ -295,7 +330,31 @@ html[data-theme="dark"] .alert.err{background:#3b1215;border-color:#7f1d1d;color
 .ord-items{font-size:13.5px;color:var(--muted);word-break:break-all;}
 .ord-amt{font-size:16px;font-weight:800;color:var(--brand);white-space:nowrap;}
 .ord-row3{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);align-items:center;}
-.ord-go{margin-left:auto;color:var(--brand);font-weight:600;white-space:nowrap;}</style>
+.ord-go{margin-left:auto;color:var(--brand);font-weight:600;white-space:nowrap;}
+
+/* 富文本文案：只接收服务端清洗后的语义标签，这里统一排版。 */
+.hero-tip{color:var(--muted);font-size:14px;line-height:1.7;}
+.shop-rich{overflow-wrap:anywhere;}
+.shop-rich > :first-child{margin-top:0;}
+.shop-rich > :last-child{margin-bottom:0;}
+.shop-rich p{margin:0 0 .45em;color:inherit;font-size:inherit;line-height:inherit;max-width:none;text-align:inherit;}
+.shop-rich p:last-child{margin-bottom:0;}
+.shop-rich h1,.shop-rich h2,.shop-rich h3,.shop-rich h4,.shop-rich h5,.shop-rich h6{margin:.4em 0;font-size:1.08em;font-weight:700;line-height:1.45;letter-spacing:normal;color:inherit;text-align:inherit;}
+.shop-rich ul,.shop-rich ol{margin:.4em 0;padding-left:1.35em;text-align:left;}
+.shop-rich ul{list-style:disc;}
+.shop-rich ol{list-style:decimal;}
+.shop-rich li{margin:.15em 0;}
+.shop-rich blockquote{margin:.45em 0;padding:.15em 0 .15em .75em;border-left:3px solid var(--line,var(--border,#e5e9f2));}
+.shop-rich a{color:var(--brand,var(--primary,#2563eb));text-decoration:underline;}
+.shop-rich hr{margin:.8em 0;border:0;border-top:1px solid var(--line,var(--border,#e5e9f2));}
+.shop-rich code{padding:.1em .3em;border-radius:4px;background:rgba(127,127,127,.1);font-family:Consolas,Monaco,monospace;font-size:.92em;}
+.shop-rich pre{margin:.5em 0;padding:.65em .8em;overflow:auto;border-radius:8px;background:rgba(127,127,127,.08);font-family:Consolas,Monaco,monospace;font-size:.92em;line-height:1.6;white-space:pre-wrap;text-align:left;}
+.shop-rich pre code{padding:0;background:transparent;font-size:inherit;}
+.shop-rich table{width:100%;margin:.5em 0;border-collapse:collapse;table-layout:auto;font-size:.96em;}
+.shop-rich th,.shop-rich td{padding:.35em .5em;border:1px solid var(--line,var(--border,#e5e9f2));text-align:left;vertical-align:top;}
+.shop-rich th{font-weight:700;background:rgba(127,127,127,.06);}
+.shop-rich img{max-width:100%;height:auto;border-radius:8px;vertical-align:middle;}
+</style>
 </head>
 <body>
 
@@ -312,25 +371,33 @@ html[data-theme="dark"] .alert.err{background:#3b1215;border-color:#7f1d1d;color
 <div class="wrap">
   <div class="hero">
     <h1><?php echo htmlspecialchars($cfg['query']['page_title']); ?></h1>
-    <p><?php echo nl2br(htmlspecialchars($cfg['query']['page_tip'])); ?></p>
+    <div class="hero-tip shop-rich"><?php echo shop_rich_sanitize($cfg['query']['page_tip']); ?></div>
   </div>
 
   <div class="panel">
     <h2>📄 查询订单</h2>
-    <form method="get" action="./query.php" id="queryForm" autocomplete="off">
+    <form method="post" action="./query.php" id="queryForm" autocomplete="off">
+      <div class="fg">
+        <label>订单号 <span class="hint">（必填；本机会自动保存最近下单的订单号）</span></label>
+        <input type="text" name="order_no" id="orderNoInput" value="<?php echo htmlspecialchars($orderNo); ?>"
+               placeholder="例如 ORD20260930194043BMXY" maxlength="40" required>
+        <div id="savedOrderNote" class="saved-note" style="display:none;"></div>
+        <div id="savedOrderPicker" class="saved-orders" style="display:none;">
+          <div class="book-select" id="savedOrderSelectRoot">
+            <button type="button" class="book-select__control" id="savedOrderSelectBtn" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="savedOrderSelectMenu">
+              <span class="book-select__value is-placeholder" id="savedOrderSelectLabel">选择本机订单号…</span>
+              <svg class="book-select__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="book-select__menu" id="savedOrderSelectMenu" role="listbox" aria-label="选择本机保存的订单号" hidden></div>
+          </div>
+        </div>
+      </div>
       <div class="fg">
         <label>手机号 或 微信号 <span class="hint">（必填，写下单时留的那个）</span></label>
         <input type="text" name="contact" id="contactInput" value="<?php echo htmlspecialchars($contact); ?>"
-               placeholder="例如 13800001234 或 微信号" required>
-      </div>
-      <div class="fg">
-        <label>订单号 <span class="hint">（选填；留空则列出该联系方式下的全部订单）</span></label>
-        <input type="text" name="order_no" id="orderNoInput" value="<?php echo htmlspecialchars($orderNo); ?>"
-               placeholder="留空即可，会列出你的全部订单">
-        <div id="lastOrderHint" class="lo-hint" style="display:none;"></div>
+               placeholder="例如 13800001234 或 微信号" maxlength="64" required>
       </div>
       <button type="submit" class="btn btn-primary">🔍 查询订单</button>
-      <button type="button" class="btn btn-ghost" style="width:100%;margin-top:10px;" onclick="clearOrderNo()">🗂 查看我的全部订单</button>
     </form>
   </div>
 
@@ -386,13 +453,10 @@ html[data-theme="dark"] .alert.err{background:#3b1215;border-color:#7f1d1d;color
         <?php if ($result['verified_at'] !== ''): ?>
           <div class="info-row"><span class="k">核实到账时间</span><span class="v"><?php echo htmlspecialchars($result['verified_at']); ?></span></div>
         <?php endif; ?>
-        <?php if (trim((string)$result['admin_note']) !== ''): ?>
-          <div class="info-row"><span class="k">管理员备注</span><span class="v"><?php echo htmlspecialchars($result['admin_note']); ?></span></div>
-        <?php endif; ?>
       </div>
 
       <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap;">
-        <button class="btn btn-ghost" style="flex:1;min-width:130px;" onclick="copyText('<?php echo htmlspecialchars($result['order_no'], ENT_QUOTES); ?>','订单号已复制')">📋 复制订单号</button>
+        <button class="btn btn-ghost" style="flex:1;min-width:130px;" onclick="copyText(document.getElementById('orderNoText').textContent,'订单号已复制')">📋 复制订单号</button>
         <a class="btn btn-ghost" style="flex:1;min-width:130px;" href="./">🛒 继续下单</a>
       </div>
     </div>
@@ -412,16 +476,18 @@ html[data-theme="dark"] .alert.err{background:#3b1215;border-color:#7f1d1d;color
               if (trim((string)($payCfg['qr_wechat'] ?? '')) !== '') $qrList['wechat'] = ['💬', '微信支付', trim((string)$payCfg['qr_wechat'])];
               if (trim((string)($payCfg['qr_alipay'] ?? '')) !== '') $qrList['alipay'] = ['🅰', '支付宝',  trim((string)$payCfg['qr_alipay'])];
           }
-          $qrFirst = $qrList ? reset($qrList)[2] : trim((string)$payCfg['qr_url']);
+          $qrSelected = (string)($result['pay_method'] ?? '');
+          if (!isset($qrList[$qrSelected])) $qrSelected = $qrList ? (string)array_key_first($qrList) : '';
+          $qrFirst = $qrSelected !== '' ? $qrList[$qrSelected][2] : trim((string)$payCfg['qr_url']);
         ?>
         <div class="qr-zone">
           <?php if (count($qrList) > 1): ?>
             <div class="pm-label">请选择支付方式</div>
             <div class="pay-methods">
-              <?php $qi = 0; foreach ($qrList as $qk => $qv): ?>
-                <button type="button" class="pm-btn<?php echo $qi === 0 ? ' on' : ''; ?>" data-qr="<?php echo htmlspecialchars($qv[2]); ?>"
+              <?php foreach ($qrList as $qk => $qv): ?>
+                <button type="button" class="pm-btn<?php echo $qk === $qrSelected ? ' on' : ''; ?>" data-qr="<?php echo htmlspecialchars($qv[2]); ?>" data-pm="<?php echo htmlspecialchars($qk); ?>"
                         onclick="pickPayQr(this)"><?php echo $qv[0] . ' ' . htmlspecialchars($qv[1]); ?></button>
-              <?php $qi++; endforeach; ?>
+              <?php endforeach; ?>
             </div>
           <?php endif; ?>
           <?php if ($qrFirst !== ''): ?>
@@ -439,6 +505,7 @@ html[data-theme="dark"] .alert.err{background:#3b1215;border-color:#7f1d1d;color
           <?php endif; ?>
         </div>
 
+        <?php if (($payCfg['code_mode'] ?? 'short') !== 'none'): ?>
         <div class="code-zone">
           <div class="cz-title">💳 <?php echo (($payCfg["code_mode"] ?? "short") === "wechat") ? "付款时请在「备注 / 附言」中填写您的微信" : "付款备注码"; ?></div>
           <div class="cz-main">
@@ -447,14 +514,15 @@ html[data-theme="dark"] .alert.err{background:#3b1215;border-color:#7f1d1d;color
             <?php else: ?>
               <div class="code-big" id="payCodeText"><?php echo htmlspecialchars($result['pay_code']); ?></div>
               <div class="cz-btns">
-                <?php if (!empty($payCfg['allow_regenerate'])): ?>
+                <?php if (!empty($payCfg['allow_regenerate']) && $result['status'] === 'pending_payment'): ?>
                   <button class="mini-btn" onclick="regenCode()">🔄 换一个</button>
                 <?php endif; ?>
-                <button class="mini-btn" onclick="copyText('<?php echo htmlspecialchars($result['pay_code'], ENT_QUOTES); ?>','备注码已复制')">📋 复制</button>
+                <button class="mini-btn" onclick="copyText(document.getElementById('payCodeText').textContent,'备注码已复制')">📋 复制</button>
               </div>
             <?php endif; ?>
           </div>
         </div>
+        <?php endif; ?>
 
         <button class="btn btn-success" id="paidBtn" style="width:100%;" onclick="markPaid()">✅ 已完成扫码支付</button>
 
@@ -465,47 +533,25 @@ html[data-theme="dark"] .alert.err{background:#3b1215;border-color:#7f1d1d;color
         <?php endif; ?>
 
         <?php if (trim((string)$payCfg['tips']) !== ''): ?>
-          <div style="font-size:12.5px;color:var(--muted);line-height:1.75;text-align:center;margin-top:14px;">
-            <?php echo htmlspecialchars($payCfg['tips']); ?>
+          <div class="shop-rich" style="font-size:12.5px;color:var(--muted);line-height:1.75;text-align:center;margin-top:14px;">
+            <?php echo shop_rich_sanitize($payCfg['tips']); ?>
           </div>
         <?php endif; ?>
       </div>
     <?php endif; ?>
 
-  <?php elseif ($orders): ?>
-    <div class="panel">
-      <h2>📋 查询到 <?php echo count($orders); ?> 笔订单 <span class="hint">（最新在前）</span></h2>
-      <?php foreach ($orders as $o):
-        $c = $statusColors[$o['status']] ?? ['#475569', '#f1f5f9'];
-        $payable = in_array($o['status'], ['pending_payment', 'payment_failed'], true);
-      ?>
-        <a class="ord-card" href="?order_no=<?php echo urlencode($o['order_no']); ?>&amp;contact=<?php echo urlencode($contact); ?>">
-          <div class="ord-row1">
-            <span class="ord-no"><?php echo htmlspecialchars($o['order_no']); ?></span>
-            <span class="status-pill" style="color:<?php echo $c[0]; ?>;background:<?php echo $c[1]; ?>;font-size:12.5px;padding:3px 12px;"><?php echo htmlspecialchars($o['status_label']); ?></span>
-          </div>
-          <div class="ord-row2">
-            <span class="ord-items"><?php echo htmlspecialchars($o['items_text']); ?></span>
-            <span class="ord-amt">￥<?php echo shop_price($o['amount']); ?></span>
-          </div>
-          <div class="ord-row3">
-            <span>🕒 <?php echo htmlspecialchars($o['created_at']); ?></span>
-            <span><?php echo htmlspecialchars($o['mode_label']); ?><?php echo $o['book_time'] !== '' ? ' · ' . htmlspecialchars($o['book_time']) : ''; ?></span>
-            <span class="ord-go"><?php echo $payable ? '去付款 →' : '查看详情 →'; ?></span>
-          </div>
-        </a>
-      <?php endforeach; ?>
-      <div class="alert info" style="margin:14px 0 0;">
-        🔍 <div>点任意一笔可查看详情；未付款的订单可直接继续付款。</div>
-      </div>
-    </div>
   <?php endif; ?>
 </div>
 
 <div class="footer">
   <div><?php echo htmlspecialchars($qFootName); ?></div>
-  <div style="margin-top:5px;">
-    <a href="./" style="color:var(--brand);">在线下单</a><?php if (trim($qLink2Text) !== ''): ?> · <a href="<?php echo htmlspecialchars($qLink2Url); ?>" style="color:var(--brand);"><?php echo htmlspecialchars($qLink2Text); ?></a><?php endif; ?>
+  <?php
+    $qFooterNav = ['<a href="./index.php" style="color:var(--brand);">返回商城</a>'];
+    if (trim($qLink2Text) !== '') $qFooterNav[] = '<a href="' . htmlspecialchars($qLink2Url) . '" style="color:var(--brand);">' . htmlspecialchars($qLink2Text) . '</a>';
+    foreach ($qLegalLinks as $lk) $qFooterNav[] = '<a href="' . htmlspecialchars($lk['href']) . '" style="color:var(--brand);">' . htmlspecialchars($lk['title']) . '</a>';
+  ?>
+  <div style="margin-top:5px;display:flex;flex-wrap:nowrap;justify-content:center;align-items:center;gap:0 8px;white-space:nowrap;overflow-x:auto;line-height:2;">
+    <?php echo implode('<span>·</span>', $qFooterNav); ?>
   </div>
 </div>
 
@@ -538,6 +584,7 @@ html[data-theme="dark"] .alert.err{background:#3b1215;border-color:#7f1d1d;color
 <script>
 var ORDER_NO = <?php echo json_encode($result['order_no'] ?? '', JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 var CAN_PAY  = <?php echo $canPay ? 'true' : 'false'; ?>;
+var ORDER_SECRET = <?php echo json_encode($result ? (string)$contact : '', JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 
 function toggleTheme(){
   var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
@@ -576,53 +623,223 @@ function fb(txt, done){
   ta.remove();
 }
 
-(function(){
-  try{
-    var el = document.getElementById('orderNoInput');
-    if (!el) return;
-    var wrap = document.getElementById('lastOrderHint');
-    var last = localStorage.getItem('shopLastOrder') || '';
-    if (!last || el.value || !wrap) return;
-    wrap.innerHTML = '上次查询的订单号：<b>' + last.replace(/[<>&]/g, '') + '</b>'
-      + '<button type="button" class="lo-fill" onclick="fillLastOrder()">填入</button>';
-    wrap.style.display = 'block';
-  }catch(e){}
+/* 本机下单记录：只保存订单号，不保存手机号/微信/备注。支持旧版 shopLastOrder 迁移。
+   下拉采用与首页预约、管理后台一致的自绘浮层样式和键盘交互。 */
+(function initSavedOrderPicker(){
+  var input = document.getElementById('orderNoInput');
+  var picker = document.getElementById('savedOrderPicker');
+  var root = document.getElementById('savedOrderSelectRoot');
+  var btn = document.getElementById('savedOrderSelectBtn');
+  var menu = document.getElementById('savedOrderSelectMenu');
+  var label = document.getElementById('savedOrderSelectLabel');
+  var note = document.getElementById('savedOrderNote');
+  if (!input || !picker || !root || !btn || !menu || !label || !note) return;
+  function clean(v){ return typeof v === 'string' ? v.trim().slice(0, 40) : ''; }
+  function read(){
+    var list = [], seen = {};
+    function add(v){
+      v = clean(v);
+      if (!v || seen[v]) return;
+      seen[v] = true; list.push(v);
+    }
+    try {
+      var arr = JSON.parse(localStorage.getItem('shopOrderHistory') || '[]');
+      if (Object.prototype.toString.call(arr) === '[object Array]') arr.forEach(add);
+      add(localStorage.getItem('shopLastOrder') || '');
+    } catch (e) {}
+    return list.slice(0, 20);
+  }
+  var saved = read();
+  if (saved.length) {
+    if (!input.value) input.value = saved[0];
+    // 当前查询的订单号若来自其他设备/手动输入，也作为临时选项显示，但不写入缓存。
+    var shown = saved.slice();
+    if (input.value && shown.indexOf(input.value) < 0) shown.unshift(input.value);
+    var recent = saved[0];
+    menu.innerHTML = '';
+    shown.forEach(function(v){
+      var opt = document.createElement('button');
+      opt.type = 'button';
+      opt.className = 'book-select__option';
+      opt.setAttribute('role', 'option');
+      opt.setAttribute('data-value', v);
+      var text = document.createElement('span');
+      text.className = 'book-select__option-text';
+      text.textContent = v + (v === recent ? '（最近下单）' : (saved.indexOf(v) < 0 ? '（当前查询）' : ''));
+      var check = document.createElement('span');
+      check.className = 'book-select__check';
+      check.setAttribute('aria-hidden', 'true');
+      check.textContent = '✓';
+      opt.appendChild(text);
+      opt.appendChild(check);
+      menu.appendChild(opt);
+    });
+    var options = Array.prototype.slice.call(menu.querySelectorAll('.book-select__option'));
+    // 浮层挂到 body，避免被面板或后续滚动容器裁切。
+    document.body.appendChild(menu);
+    picker.style.display = '';
+    note.style.display = '';
+    note.textContent = '已自动填入此设备最近订单号，可在下拉中选择其他订单。记录仅保存在当前浏览器，清理浏览器数据后需重新输入。';
+
+    function sync(){
+      var selected = null;
+      options.forEach(function(opt){
+        var on = (opt.getAttribute('data-value') || '') === input.value;
+        opt.classList.toggle('is-selected', on);
+        opt.setAttribute('aria-selected', on ? 'true' : 'false');
+        if (on) selected = opt;
+      });
+      if (selected) {
+        label.textContent = selected.querySelector('.book-select__option-text').textContent;
+        label.classList.remove('is-placeholder');
+      } else {
+        label.textContent = '选择本机订单号…';
+        label.classList.add('is-placeholder');
+      }
+    }
+
+    function place(){
+      var rect = btn.getBoundingClientRect();
+      var rootFont = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      var optionHeight = 2 * rootFont;
+      var maxDropdownHeight = 16.25 * rootFont;
+      var estHeight = Math.min(maxDropdownHeight, Math.max(1, options.length) * optionHeight + 1.5 * rootFont);
+      var spaceBelow = window.innerHeight - rect.bottom - 12;
+      var spaceAbove = rect.top - 12;
+      var top;
+      var maxHeight;
+      if (spaceBelow < estHeight && spaceAbove > spaceBelow) {
+        var height = Math.min(estHeight, Math.max(60, spaceAbove));
+        top = rect.top - height - 6;
+        maxHeight = height;
+      } else {
+        top = rect.bottom + 6;
+        maxHeight = Math.max(60, Math.min(maxDropdownHeight, spaceBelow));
+      }
+      menu.style.left = Math.max(8, rect.left) + 'px';
+      menu.style.minWidth = Math.round(rect.width) + 'px';
+      menu.style.top = Math.max(8, top) + 'px';
+      menu.style.maxHeight = maxHeight + 'px';
+      var mr = menu.getBoundingClientRect();
+      var maxLeft = window.innerWidth - mr.width - 8;
+      if (mr.left > maxLeft) menu.style.left = Math.max(8, maxLeft) + 'px';
+      var maxTop = window.innerHeight - mr.height - 8;
+      if (mr.top > maxTop) menu.style.top = Math.max(8, maxTop) + 'px';
+    }
+
+    function openMenu(focusOption){
+      if (!menu.hidden) return;
+      menu.hidden = false;
+      root.classList.add('is-open');
+      btn.setAttribute('aria-expanded', 'true');
+      place();
+      if (focusOption) {
+        var current = null;
+        options.forEach(function(opt){ if (opt.classList.contains('is-selected')) current = opt; });
+        (current || options[0]).focus();
+      }
+    }
+
+    function closeMenu(returnFocus){
+      if (menu.hidden) return;
+      menu.hidden = true;
+      root.classList.remove('is-open');
+      btn.setAttribute('aria-expanded', 'false');
+      if (returnFocus) btn.focus();
+    }
+
+    function choose(opt){
+      input.value = opt.getAttribute('data-value') || '';
+      sync();
+      closeMenu(true);
+    }
+
+    btn.addEventListener('click', function(){
+      if (menu.hidden) openMenu(false); else closeMenu(true);
+    });
+    btn.addEventListener('keydown', function(e){
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (menu.hidden) {
+          openMenu(true);
+        } else {
+          var current = null;
+          options.forEach(function(opt){ if (opt.classList.contains('is-selected')) current = opt; });
+          (current || options[0]).focus();
+        }
+      }
+    });
+    menu.addEventListener('click', function(e){
+      var opt = e.target && e.target.closest ? e.target.closest('.book-select__option') : null;
+      if (opt) choose(opt);
+    });
+    menu.addEventListener('keydown', function(e){
+      var current = options.indexOf(document.activeElement);
+      var next = -1;
+      if (e.key === 'ArrowDown') next = Math.min(options.length - 1, current + 1);
+      else if (e.key === 'ArrowUp') {
+        if (current <= 0) { e.preventDefault(); btn.focus(); return; }
+        next = current - 1;
+      } else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = options.length - 1;
+      else if (e.key === 'Tab') { closeMenu(false); return; }
+      if (next >= 0) { e.preventDefault(); options[next].focus(); }
+    });
+    document.addEventListener('keydown', function(e){
+      if (e.key === 'Escape' && !menu.hidden) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeMenu(true);
+      }
+    }, true);
+    document.addEventListener('click', function(e){
+      if (menu.hidden) return;
+      if (root.contains(e.target) || menu.contains(e.target)) return;
+      closeMenu(false);
+    });
+    window.addEventListener('resize', function(){ if (!menu.hidden) place(); });
+    window.addEventListener('scroll', function(e){
+      if (!menu.hidden && e.target !== menu) closeMenu(false);
+    }, true);
+    input.addEventListener('input', sync);
+    sync();
+  } else {
+    note.style.display = '';
+    note.textContent = '本机暂无下单记录，请手动填写订单号。订单号可在下单成功页看到；成功下单后也会自动保存在当前浏览器。';
+  }
 })();
-function fillLastOrder(){
-  try{
-    var el = document.getElementById('orderNoInput');
-    var last = localStorage.getItem('shopLastOrder') || '';
-    if (el && last){ el.value = last; el.focus(); }
-    var w = document.getElementById('lastOrderHint');
-    if (w) w.style.display = 'none';
-  }catch(e){}
-}
-function clearOrderNo(){
-  var no = document.getElementById('orderNoInput');
-  var ct = document.getElementById('contactInput');
-  if (no) no.value = '';
-  if (ct && ct.value.trim() === ''){ ct.focus(); return; }
-  var f = document.getElementById('queryForm');
-  if (f) f.submit();
-}
 
 var QR_AMOUNT = <?php echo json_encode($result ? shop_price($result['amount']) : '', JSON_UNESCAPED_UNICODE); ?>;
-var QR_CODE   = <?php echo json_encode(($result && ($payCfg['code_mode'] ?? 'short') !== 'wechat') ? (string)$result['pay_code'] : '', JSON_UNESCAPED_UNICODE); ?>;
+var QR_CODE   = <?php echo json_encode(($result && ($payCfg['code_mode'] ?? 'short') === 'short') ? (string)$result['pay_code'] : '', JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+
+function escHtml(s){
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
 
 function pickPayQr(btn){
-  var img = document.getElementById('payQrImg');
-  if (img && btn && btn.getAttribute('data-qr')) img.src = btn.getAttribute('data-qr');
-  var box = btn && btn.parentNode;
-  if (box) Array.prototype.forEach.call(box.querySelectorAll('.pm-btn'), function(b){ b.classList.remove('on'); });
-  if (btn) btn.classList.add('on');
+  var pm = btn && btn.getAttribute('data-pm');
+  if (!ORDER_NO || !ORDER_SECRET || (pm !== 'wechat' && pm !== 'alipay')) return;
+  // 只有服务器确认保存成功后才切换界面，避免页面显示与后台记录不一致导致扫错码。
+  fetch('api.php', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({action:'set_pay_method', order_no:ORDER_NO, pay_method:pm, secret:ORDER_SECRET})
+  }).then(function(r){ return r.json(); }).then(function(res){
+    if (!res || !res.ok){ toast((res && res.msg) || '支付方式保存失败，请重试', 'err'); return; }
+    var img = document.getElementById('payQrImg');
+    if (img && btn.getAttribute('data-qr')) img.src = btn.getAttribute('data-qr');
+    var box = btn.parentNode;
+    if (box) Array.prototype.forEach.call(box.querySelectorAll('.pm-btn'), function(b){ b.classList.remove('on'); });
+    btn.classList.add('on');
+    toast('已选择' + (pm === 'alipay' ? '支付宝' : '微信支付'), 'ok');
+  }).catch(function(){ toast('网络异常，支付方式未保存，请重试', 'err'); });
 }
 function openQrZoom(){
   var el = document.getElementById('payQrImg');
   if (!el) return;
   var info = '';
-  if (ORDER_NO) info += '订单号：' + ORDER_NO + '<br>';
+  if (ORDER_NO) info += '订单号：' + escHtml(ORDER_NO) + '<br>';
   if (QR_AMOUNT) info += '应付金额：<b>￥' + QR_AMOUNT + '</b>';
-  if (QR_CODE) info += '<div class="qz-code">' + QR_CODE + '</div>';
+  if (QR_CODE) info += '<div class="qz-code">' + escHtml(QR_CODE) + '</div>';
   document.getElementById('qrZoomImg').src = el.src;
   document.getElementById('qrZoomInfo').innerHTML = info;
   document.getElementById('qrZoom').classList.add('show');
@@ -682,9 +899,11 @@ function markPaid(){
     function(){
       var btn = document.getElementById('paidBtn');
       if (btn){ btn.disabled = true; btn.textContent = '提交中…'; }
+      var chosen = document.querySelector('.pm-btn.on');
+      var payMethod = chosen ? (chosen.getAttribute('data-pm') || '') : '';
       fetch('api.php', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({action:'mark_paid', order_no:ORDER_NO})
+        body: JSON.stringify({action:'mark_paid', order_no:ORDER_NO, secret:ORDER_SECRET, pay_method:payMethod})
       })
       .then(function(r){ return r.json(); })
       .then(function(res){
@@ -701,11 +920,12 @@ function regenCode(){
   if (!ORDER_NO) return;
   fetch('api.php', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({action:'regen_code', order_no:ORDER_NO})
+    body: JSON.stringify({action:'regen_code', order_no:ORDER_NO, secret:ORDER_SECRET})
   })
   .then(function(r){ return r.json(); })
   .then(function(res){
     if (!res.ok){ toast(res.msg || '更换失败','err'); return; }
+    QR_CODE = res.pay_code || '';
     var el = document.getElementById('payCodeText');
     if (el) el.textContent = res.pay_code;
     toast('备注码已更换为 ' + res.pay_code, 'ok');

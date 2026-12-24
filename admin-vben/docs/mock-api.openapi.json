@@ -1,0 +1,242 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Vben Admin Mock API (reference)",
+    "description": "Route inventory extracted from upstream apps/backend-mock. Import into Apifox, Postman, or similar tools.",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:5320",
+      "description": "Nitro mock (upstream default)"
+    }
+  ],
+  "paths": {
+    "/api/auth/codes": {
+      "get": {
+        "summary": "codes",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "summary": "login.post",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "summary": "logout.post",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/auth/refresh": {
+      "post": {
+        "summary": "refresh.post",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/demo/bigint": {
+      "get": {
+        "summary": "bigint",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/menu/all": {
+      "get": {
+        "summary": "all",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/status": {
+      "get": {
+        "summary": "status",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/system/dept/{id}": {
+      "delete": {
+        "summary": "[id].delete",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      },
+      "put": {
+        "summary": "[id].put",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/system/dept/list": {
+      "get": {
+        "summary": "list",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/system/menu/list": {
+      "get": {
+        "summary": "list",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/system/menu/name-exists": {
+      "get": {
+        "summary": "name-exists",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/system/menu/path-exists": {
+      "get": {
+        "summary": "path-exists",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/system/role/list": {
+      "get": {
+        "summary": "list",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/system/user/list": {
+      "get": {
+        "summary": "list",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/table/list": {
+      "get": {
+        "summary": "list",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/test": {
+      "get": {
+        "summary": "test.get",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      },
+      "post": {
+        "summary": "test.post",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/timezone/getTimezone": {
+      "get": {
+        "summary": "getTimezone",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/timezone/getTimezoneOptions": {
+      "get": {
+        "summary": "getTimezoneOptions",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/timezone/setTimezone": {
+      "get": {
+        "summary": "setTimezone",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/upload": {
+      "get": {
+        "summary": "upload",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    },
+    "/api/user/info": {
+      "get": {
+        "summary": "info",
+        "responses": {
+          "200": {
+            "description": "Mock response (see upstream @vben/backend-mock handlers)"
+          }
+        }
+      }
+    }
+  }
+}

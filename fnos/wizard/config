@@ -1,0 +1,41 @@
+[
+  {
+    "stepTitle": "公网访问与 IPv6 监听设置",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "<b>IPv4 始终开启，不会因开启 IPv6 而被关闭。</b><br><br>“关闭公网 IPv6”时 IPv4 正常对外访问，IPv6 仅绑定本机回环；选择“开启 IPv6 双栈监听”后，同一端口同时监听 IPv4 和 IPv6，适合双公网环境。<br><br><b>安全提示：</b>开启后 1688/TCP 可能直接暴露公网 IPv6，请先配置 HTTPS 反向代理、防火墙、来源限制和强管理员密码。修改后保存应用设置并重启应用生效；从旧版本升级如之前启用了 IPv6，请在此重新开启双栈监听。"
+      },
+      {
+        "type": "radio",
+        "field": "wizard_ipv6_bind",
+        "label": "IPv6 监听方式（IPv4 始终保持开启）",
+        "initValue": "::1",
+        "options": [
+          { "label": "关闭公网 IPv6（仅 IPv4 对外访问，推荐）", "value": "::1" },
+          { "label": "开启 IPv6 双栈监听（IPv4 + IPv6 同时可访问，1688/TCP 可能暴露公网 IPv6）", "value": "::" }
+        ],
+        "rules": [
+          { "required": true, "message": "请选择是否开启 IPv6 双栈监听（IPv4 始终开启）" }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "<b>反向代理与客户端 IP：</b>仅在 1688 端口只允许可信反向代理访问，且该代理会写入/追加真实客户端 IP 时才选择“位于可信反向代理后”。系统读取 X-Forwarded-For 的最后一个有效地址，用于防刷限流；直连部署请保持“直连访问”，否则客户端可能伪造来源 IP。"
+      },
+      {
+        "type": "radio",
+        "field": "wizard_trust_proxy",
+        "label": "客户端 IP 识别方式",
+        "initValue": "0",
+        "options": [
+          { "label": "直连访问（默认，不信任 X-Forwarded-For）", "value": "0" },
+          { "label": "位于可信反向代理后（HTTPS 反向代理/网关）", "value": "1" }
+        ],
+        "rules": [
+          { "required": true, "message": "请选择客户端 IP 识别方式" }
+        ]
+      }
+    ]
+  }
+]

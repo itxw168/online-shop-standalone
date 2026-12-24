@@ -45,9 +45,10 @@ function shop_admin_account() {
         if (is_array($a) && !empty($a['user']) && !empty($a['hash'])) return $a;
     }
 
-    $a = ['user' => 'admin', 'hash' => password_hash('admin123', PASSWORD_DEFAULT)];
-    shop_admin_account_save($a);
-    return $a;
+    http_response_code(503);
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo '管理员账号尚未初始化，请重新启动应用完成初始化。';
+    exit;
 }
 function shop_admin_account_save(array $a) {
     global $ACCOUNT_FILE;
@@ -57,9 +58,9 @@ function shop_admin_account_save(array $a) {
     @chmod($ACCOUNT_FILE, 0600);
 }
 
-// 是否仍在使用默认账号/密码（登录页提示 + 后台横幅提醒）
+// 是否仍在使用旧版本遗留的 admin/admin123 默认口令（改密前锁住业务页面）。
 function shop_using_default_creds(array $a) {
-    return (string)($a['user'] ?? '') === 'admin' && password_verify('admin123', (string)($a['hash'] ?? ''));
+    return password_verify('admin123', (string)($a['hash'] ?? ''));
 }
 function csrf_field() {
     return '<input type="hidden" name="csrf" value="' . htmlspecialchars((string)($_SESSION['csrf_token'] ?? '')) . '">';
@@ -76,7 +77,7 @@ $csrf = $_SESSION['csrf_token'];
 
 function shop_login_throttle_file() {
     global $DATA_DIR;
-    $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    $ip = shop_client_ip();
     return $DATA_DIR . '/.login_' . substr(hash('sha256', $ip), 0, 16) . '.json';
 }
 function shop_login_state() {
@@ -112,6 +113,7 @@ if (isset($_GET['logout'])) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'shop_admin_login') {
+    shop_login_throttle_lock();
     $u = (string)($_POST['user'] ?? '');
     $p = (string)($_POST['pass'] ?? '');
     $tk = (string)($_POST['csrf'] ?? '');
@@ -123,11 +125,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'shop_
         $loginErr = '尝试次数过多，请 ' . $mins . ' 分钟后再试';
     } elseif (!hash_equals($csrf, $tk)) {
         $loginErr = '会话已过期，请重试';
+    } elseif (shop_using_default_creds($acct)) {
+        $loginErr = '旧版默认管理员密码已停用，请在服务器重启应用以自动生成新密码，或运行 docker/init.php 初始化新密码';
     } elseif ($u === $acct['user'] && password_verify($p, $acct['hash'])) {
         shop_login_state_clear();
         shop_audit_add('shop_admin_login', $u, '登录成功');
         session_regenerate_id(true);
         $_SESSION['shop_admin'] = $u;
+        $_SESSION['shop_admin_auth_version'] = (int)($acct['auth_version'] ?? 1);
         $_SESSION['csrf_token'] = bin2hex(random_bytes(16));
         header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?'));
         exit;
@@ -147,7 +152,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'shop_
     }
 }
 
-$isLogged = isset($_SESSION['shop_admin']);
+$isLogged = isset($_SESSION['shop_admin'])
+    && (int)($_SESSION['shop_admin_auth_version'] ?? 0) === (int)($acct['auth_version'] ?? 1);
 
 if (!$isLogged) {
     ?>
@@ -194,13 +200,17 @@ body{display:flex;align-items:center;justify-content:center;min-height:100vh;
     <label>密码</label>
     <input type="password" name="pass" autocomplete="current-password" required>
     <button type="submit">登 录</button>
-    <?php if (shop_using_default_creds($acct)): ?>
-    <div class="tip">默认账号 admin / 密码 admin123<br>登录后请立刻修改</div>
-    <?php endif; ?>
   </form>
 </body>
 </html>
     <?php
+    exit;
+}
+
+if ($isLogged && shop_using_default_creds($acct)
+    && (($_GET['sub'] ?? '') !== 'account')
+    && !($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'shop_admin_account')) {
+    header('Location: ?sub=account');
     exit;
 }
 
@@ -215,10 +225,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'shop_
     } elseif (!password_verify($old, $acct['hash'])) {
 
         $err = '原密码不正确';
-    } elseif ($newU !== '' && !preg_match('/^[A-Za-z0-9_-]{2,32}$/', $newU)) {
-        $err = '账号名需 2~32 位，只能用字母、数字、下划线、短横线';
-    } elseif ($new !== '' && strlen($new) < 6) {
-        $err = '新密码至少 6 位';
+    } elseif ($newU !== '' && ($__usernameError = shop_admin_username_error($newU)) !== '') {
+        $err = $__usernameError;
+    } elseif ($new !== '' && ($__passwordError = shop_admin_password_error($new)) !== '') {
+        $err = $__passwordError;
     } elseif ($newU === '' && $new === '') {
         $err = '账号名和新密码至少填一项';
     } else {
@@ -233,7 +243,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'shop_
             $done[] = '密码';
         }
         if ($done) {
+            $acct['auth_version'] = (int)($acct['auth_version'] ?? 1) + 1;
             shop_admin_account_save($acct);
+            $_SESSION['shop_admin_auth_version'] = (int)$acct['auth_version'];
 
             shop_audit_add('shop_admin_account', (string)$acct['user'], implode(' + ', $done) . ' 修改成功');
             $_SESSION['save_msg'] = implode(' 和 ', $done) . ' 已修改，请牢记';
@@ -257,11 +269,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         exit;
     }
 }
-if (isset($_GET['csrf']) && !hash_equals($csrf, (string)$_GET['csrf'])) {
-    $_SESSION['save_msg'] = '操作失败：安全校验未通过，请刷新页面后重试';
-    $_SESSION['save_msg_type'] = 'error';
-    header('Location: ?sub=' . urlencode((string)($_GET['sub'] ?? 'orders')));
-    exit;
+$csrfGetKeys = [
+    'shop_order_set', 'del_shop_order', 'del_shop_product', 'del_shop_category',
+    'move_shop_product', 'audit_clear', 'rl_release', 'rl_release_ip',
+    'rl_release_all', 'purge_pending', 'purge_ip', 'purge_expired',
+];
+$needsCsrfToken = isset($_GET['csrf']);
+foreach ($csrfGetKeys as $csrfGetKey) {
+    if (isset($_GET[$csrfGetKey])) {
+        $needsCsrfToken = true;
+        break;
+    }
+}
+if ($needsCsrfToken) {
+    $csrfGetToken = (string)($_GET['csrf'] ?? '');
+    if ($csrfGetToken === '' || !hash_equals($csrf, $csrfGetToken)) {
+        $_SESSION['save_msg'] = '操作失败：安全校验未通过，请刷新页面后重试';
+        $_SESSION['save_msg_type'] = 'error';
+        header('Location: ?sub=' . urlencode((string)($_GET['sub'] ?? 'orders')));
+        exit;
+    }
+}
+if (($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) || $needsCsrfToken) {
+    shop_config_lock();
 }
 
 if (isset($_GET['shop_ajax']) && ($_GET['shop_ajax'] === 'ipgeo' || $_GET['shop_ajax'] === 'ipgeo_diag')) {
@@ -491,7 +521,7 @@ if (isset($_GET['audit_clear'])) {
 }
 
 if (isset($_GET['purge_expired'])) {
-    $del = shop_order_purge_expired(1);
+    $del = shop_order_purge_expired(0);
     $_SESSION['save_msg'] = '已彻底删除 ' . $del . ' 笔已失效订单';
     $_SESSION['save_msg_type'] = 'success';
     header('Location: ?sub=security'); exit;
@@ -996,11 +1026,17 @@ if (isset($_POST['action']) && $_POST['action'] == 'shop_push_process') {
             fputcsv($out, ['订单号', '付款备注码', '状态', '称呼', '微信', '电话', '商品', '金额', '服务方式',
                            '预约时间', '客户备注', '下单时间', '标记付款时间', '核实到账时间', '操作人', '管理员备注']);
             foreach ($rows as $o) {
-                fputcsv($out, [
+                $csvRow = [
                     $o['order_no'], $o['pay_code'], $o['status_label'], $o['customer_name'], $o['wechat'],
                     $o['phone'], $o['items_text'], shop_price($o['amount']), $o['mode_label'], $o['book_time'],
                     $o['remark'], $o['created_at'], $o['pay_marked_at'], $o['verified_at'], $o['verified_by'], $o['admin_note'],
-                ]);
+                ];
+                foreach ($csvRow as $csvIndex => $csvValue) {
+                    if (is_string($csvValue) && preg_match('/^[=+\-@\t\r]/', $csvValue)) {
+                        $csvRow[$csvIndex] = "'" . $csvValue;
+                    }
+                }
+                fputcsv($out, $csvRow);
             }
             fclose($out);
         }
@@ -2216,8 +2252,8 @@ input[type=radio] { accent-color: var(--primary); }
 <div class="container">
 <?php if (shop_using_default_creds($acct)): ?>
 <div class="alert alert-error" style="margin-bottom:16px;">
-  🔔 <strong>当前仍在使用默认账号/密码</strong> —— 请尽快到「账号设置」修改账号名或密码。<br>
-  若不修改，后台登录页将<strong>一直显示默认账号提示</strong>，且后台存在被他人登录的风险。<a href="?sub=account" style="color:inherit;font-weight:700;text-decoration:underline;">立即去修改 ›</a>
+  🔔 <strong>当前仍在使用旧版默认密码</strong> —— 在修改密码前，其它后台页面已锁定，请先完成修改。<br>
+  默认密码是公开已知的，继续使用会导致后台被他人登录。<a href="?sub=account" style="color:inherit;font-weight:700;text-decoration:underline;">立即去修改 ›</a>
 </div>
 <?php endif; ?>
 <?php if ($shopSub === 'guide'): ?>

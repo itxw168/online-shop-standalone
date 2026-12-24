@@ -1,3 +1,14 @@
 #!/bin/bash
-# uninstall_callback:生命周期钩子，Docker Compose 由应用中心管理。
+# 卸载向导选项：keep=保留 data/secret/uploads/clawbot；delete=永久删除全部数据。
+set -u
+if [ "${wizard_data_action:-keep}" = "delete" ]; then
+    base="${TRIM_PKGVAR:?TRIM_PKGVAR not set}"
+    # 只清理本应用数据目录，避免误删其他应用或系统文件。
+    for dir in data secret uploads clawbot; do
+        target="$base/$dir"
+        if [ -n "$target" ] && [ -e "$target" ]; then
+            rm -rf -- "$target"
+        fi
+    done
+fi
 exit 0

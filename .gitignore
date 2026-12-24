@@ -25,6 +25,9 @@ _backups/
 .tools/
 dist/
 
+# DSH 会话备份（包含聊天记录与附件，禁止提交）
+dsh-memory-backup/
+
 # ============================================================
 #  系统 / 编辑器
 # ============================================================
@@ -34,3 +37,6 @@ desktop.ini
 .idea/
 .vscode/
 *.swp
+admin-vben/node_modules/
+admin-vben/dist/
+uploads/shop/

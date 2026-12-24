@@ -5,8 +5,8 @@ ENV TZ=Asia/Shanghai
 
 # 官方 php:8.3-fpm-alpine 已内置 mbstring / pdo_sqlite / openssl。
 # 拆成多个小层，避免单层过大导致网络上传中断。
-# 国内网络下 dl-cdn 常被阻断，构建时改用阿里云镜像源
-RUN sed -i 's#https://dl-cdn.alpinelinux.org#https://mirrors.aliyun.com#g' /etc/apk/repositories
+# 国内网络访问官方 CDN 不稳定，使用清华 Alpine 镜像源
+RUN sed -i 's#https://cdn.alpinelinux.org#https://mirrors.tuna.tsinghua.edu.cn/alpine#g' /etc/apk/repositories
 RUN apk add --no-cache nginx
 RUN apk add --no-cache supervisor
 RUN apk add --no-cache curl tzdata
@@ -24,7 +24,7 @@ WORKDIR /var/www/html
 
 # 运行数据与密钥不进入镜像；首次启动由 entrypoint 生成。
 COPY . /var/www/html
-RUN mkdir -p /var/www/html/data /var/www/html/secret \
+RUN mkdir -p /var/www/html/data /var/www/html/secret /var/www/html/uploads/shop \
     && chown -R www-data:www-data /var/www/html
 
 EXPOSE 80

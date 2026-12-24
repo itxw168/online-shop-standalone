@@ -6,6 +6,7 @@
 Readme-imgs
 docs
 fnos
+admin-vben
 tools
 _backups
 *.fpk
@@ -19,3 +20,8 @@ data/*
 secret/*
 !secret/.htaccess
 !secret/index.html
+dsh-memory-backup
+uploads
+tmp
+clawbot
+clawbot-data

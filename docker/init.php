@@ -3,7 +3,7 @@
  * 容器首次启动初始化：
  * - 生成 secret/config.secret.php（唯一 AES 密钥）
  * - 用演示数据初始化 data/shop.json（加密存储）
- * - 生成后台账号（默认 admin / admin123，可用环境变量覆盖）
+ * - 生成后台账号（优先使用 SHOP_ADMIN_PASSWORD；未提供时生成随机强密码并输出到首次启动日志）
  * - 补齐 data/ 与 secret/ 的访问保护文件
  *
  * 已存在的数据不会被覆盖；升级/重启不会重置密码或商城配置。
@@ -14,6 +14,7 @@ $root = dirname(__DIR__);
 $dataDir = $root . '/data';
 $secretDir = $root . '/secret';
 $seedDir = $root . '/docker/seed';
+require_once $root . '/inc/password_policy.php';
 
 function shop_init_mkdir(string $dir): void
 {
@@ -87,9 +88,38 @@ $adminUser = getenv('SHOP_ADMIN_USER');
 $adminUser = is_string($adminUser) && $adminUser !== '' ? $adminUser : 'admin';
 
 $accountFile = $dataDir . '/account.php';
-if (!is_file($accountFile) || filesize($accountFile) === 0) {
-    $adminPassword = getenv('SHOP_ADMIN_PASSWORD');
-    $adminPassword = is_string($adminPassword) && $adminPassword !== '' ? $adminPassword : 'admin123';
+$existingAccount = null;
+if (is_file($accountFile) && filesize($accountFile) > 0) {
+    $loadedAccount = @include $accountFile;
+    if (is_array($loadedAccount)) $existingAccount = $loadedAccount;
+}
+$legacyDefaultPassword = is_array($existingAccount)
+    && password_verify('admin123', (string)($existingAccount['hash'] ?? ''));
+
+if (!is_array($existingAccount) || $legacyDefaultPassword) {
+    if (!is_array($existingAccount)) {
+        $usernameError = shop_admin_username_error($adminUser);
+        if ($usernameError !== '') {
+            fwrite(STDERR, "[shop-init] SHOP_ADMIN_USER invalid: {$usernameError}\n");
+            exit(1);
+        }
+    }
+    $requestedPassword = getenv('SHOP_ADMIN_PASSWORD');
+    if ($legacyDefaultPassword) {
+        // 升级自旧版本：公开的 admin123 不能再用于登录（否则任何人都能先改密码接管）。
+        // 如部署者显式提供了合规的新密码则采用，否则生成随机密码并在首次启动日志中交付给站长。
+        $generated = !(is_string($requestedPassword) && shop_admin_password_error($requestedPassword) === '');
+        if ($generated) $requestedPassword = bin2hex(random_bytes(12));
+    } else {
+        $generated = !is_string($requestedPassword) || $requestedPassword === '';
+        if ($generated) $requestedPassword = bin2hex(random_bytes(12));
+        $passwordError = shop_admin_password_error($requestedPassword);
+        if ($passwordError !== '') {
+            fwrite(STDERR, "[shop-init] SHOP_ADMIN_PASSWORD invalid: {$passwordError}\n");
+            exit(1);
+        }
+    }
+    $adminPassword = $requestedPassword;
 
     $hash = password_hash($adminPassword, PASSWORD_DEFAULT);
     if (!is_string($hash) || $hash === '') {
@@ -97,18 +127,32 @@ if (!is_file($accountFile) || filesize($accountFile) === 0) {
         exit(1);
     }
 
-    $account = "<?php\n\nreturn " . var_export([
-        'user' => $adminUser,
+    $newAccount = [
+        'user' => (string)($existingAccount['user'] ?? $adminUser),
         'hash' => $hash,
-    ], true) . ";\n";
+        'auth_version' => $legacyDefaultPassword ? ((int)($existingAccount['auth_version'] ?? 1) + 1) : 1,
+    ];
+    if (isset($existingAccount['nickname']) && $existingAccount['nickname'] !== '') {
+        $newAccount['nickname'] = (string)$existingAccount['nickname'];
+    }
+    $account = "<?php\n\nreturn " . var_export($newAccount, true) . ";\n";
 
     if (file_put_contents($accountFile, $account, LOCK_EX) === false) {
         fwrite(STDERR, "[shop-init] cannot write {$accountFile}\n");
         exit(1);
     }
     @chmod($accountFile, 0600);
-    fwrite(STDOUT, "[shop-init] created admin account: {$adminUser}\n");
-    fwrite(STDOUT, "[shop-init] change the initial password after first login\n");
+    if ($legacyDefaultPassword) {
+        fwrite(STDOUT, "[shop-init] legacy default admin password was disabled and replaced for account: {$newAccount['user']}\n");
+    } else {
+        fwrite(STDOUT, "[shop-init] created admin account: {$newAccount['user']}\n");
+    }
+    if ($generated) {
+        fwrite(STDOUT, "[shop-init] generated random administrator password: {$adminPassword}\n");
+        fwrite(STDOUT, "[shop-init] save it now, then change it after first login (or set SHOP_ADMIN_PASSWORD before start)\n");
+    } else {
+        fwrite(STDOUT, "[shop-init] using the initial password supplied by SHOP_ADMIN_PASSWORD\n");
+    }
 }
 
 @chmod($dataDir, 0750);
